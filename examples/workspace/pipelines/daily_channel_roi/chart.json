@@ -1,0 +1,12 @@
+{
+  "title": "Daily Channel ROI",
+  "engine": "recharts",
+  "type": "composed",
+  "xAxis": "dt",
+  "groupBy": "channel",
+  "series": [
+    { "field": "gmv", "label": "GMV ($)", "type": "bar" },
+    { "field": "spend_usd", "label": "Ad Spend ($)", "type": "bar" },
+    { "field": "roi", "label": "ROI", "type": "line", "yAxis": "right" }
+  ]
+}

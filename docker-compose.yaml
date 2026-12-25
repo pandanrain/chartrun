@@ -1,0 +1,17 @@
+services:
+  chartrun:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      CHARTRUN_MASTER_KEY: "${CHARTRUN_MASTER_KEY:-chartrun-demo-master-key}"
+      CHARTRUN_LICENSE_KEY: "${CHARTRUN_LICENSE_KEY:-}"
+    volumes:
+      - chartrun_data:/data
+      - ./examples/workspace:/app/workspace:ro
+    restart: unless-stopped
+
+volumes:
+  chartrun_data:

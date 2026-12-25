@@ -1,0 +1,63 @@
+name: daily_channel_roi
+description: Multi-source daily channel ROI joining local orders CSV with parameterized ad spend script extractor.
+params:
+  start_date: "2026-12-23"
+  end_date: "2026-12-25"
+
+extracts:
+  - name: orders
+    source_ref: local_orders_csv
+    csv:
+      path: sample_orders.csv
+    schema:
+      - name: dt
+        type: date
+      - name: channel
+        type: string
+      - name: gmv
+        type: float64
+      - name: orders
+        type: int64
+
+  - name: ad_spend
+    source_ref: mock_ads_script
+    partition_by: dt
+    immutable_after: 2d
+    script:
+      dir: ../../extractors/example_mock_ads
+
+transform:
+  sql_file: transform.sql
+  operators:
+    - type: normalize_nulls
+      params:
+        defaults:
+          gmv: 0
+          orders: 0
+          spend_usd: 0
+          clicks: 0
+    - type: fill_date_gaps
+      params:
+        date_column: dt
+        group_by: ["channel"]
+        zero_fill: ["gmv", "orders", "spend_usd", "clicks"]
+    - type: derive_columns
+      params:
+        columns:
+          roi: "ROUND(gmv / NULLIF(spend_usd, 0), 2)"
+          cpc: "ROUND(spend_usd / NULLIF(clicks, 0), 4)"
+
+assertions:
+  - name: result_not_empty
+    type: not_empty
+    severity: error
+  - name: unique_day_channel
+    type: unique_key
+    columns: ["dt", "channel"]
+    severity: error
+  - name: non_negative_spend
+    type: sql_expr
+    expr: "spend_usd >= 0 AND gmv >= 0"
+    severity: error
+
+chart_file: chart.json

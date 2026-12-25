@@ -1,0 +1,25 @@
+name: daily_exec_brief
+title: Daily Executive Growth Brief
+schedule: "0 9 * * *"
+enabled: true
+
+# Pro feature: wait for upstream ETL before running panels
+readiness_sensor:
+  source_ref: demo_ecommerce
+  sql: "SELECT COUNT(*) FROM orders WHERE dt = CURRENT_DATE"
+  expected_min: 1
+  max_retries: 5
+  initial_backoff_sec: 30
+
+panels:
+  - pipeline_id: daily_channel_roi
+    title: Daily Channel GMV vs Ad Spend & ROI
+    col_span: 12
+
+notify:
+  - type: slack
+    url: "${SLACK_WEBHOOK_URL}"
+    attach_png: true
+  - type: feishu
+    url: "${FEISHU_WEBHOOK_URL}"
+    attach_png: true

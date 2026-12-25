@@ -1,0 +1,9 @@
+# Cross-source dimension alignment dictionary
+# Maps source-specific values to canonical reporting dimensions.
+version: 1
+dimensions:
+  channel:
+    tiktok_ads: tiktok
+    tt_paid: tiktok
+    fb_ads: meta
+    ig_ads: meta

@@ -1,0 +1,31 @@
+# Binaries & build outputs
+bin/
+dist/
+*.exe
+*.out
+*.test
+coverage.out
+
+# Local data & cache
+.chartrun/
+*.db
+*.db-wal
+*.db-shm
+*.parquet
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Web frontend
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+__pycache__/
+*.pyc

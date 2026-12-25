@@ -1,0 +1,21 @@
+name: example_mock_ads
+description: Sample parameterized script extractor emitting deterministic ad spend rows as JSONL.
+command: ["python3", "run.py"]
+output_format: jsonl
+timeout_seconds: 30
+params:
+  - name: start_date
+    type: date
+    required: true
+  - name: end_date
+    type: date
+    required: true
+schema:
+  - name: dt
+    type: date
+  - name: channel
+    type: string
+  - name: spend_usd
+    type: float64
+  - name: clicks
+    type: int64

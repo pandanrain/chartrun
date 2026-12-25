@@ -1,0 +1,14 @@
+Chartrun Enterprise / Pro License (ee/)
+
+Copyright (c) 2026 Chartrun Contributors. All rights reserved.
+
+All files located under the `ee/` directory (compiled with `-tags pro`) are
+proprietary and governed by the Chartrun Pro Commercial License, NOT the
+Apache-2.0 license in the repository root.
+
+Usage of any code under `ee/` in production requires a valid, signed
+Chartrun Pro offline Ed25519 license key (`CHRT-PRO-...`).
+
+Source code under `ee/` is made visible for security auditing, evaluation,
+and local development transparency only. Redistribution, relicensing, or
+removal of license enforcement checks is prohibited without written permission.
