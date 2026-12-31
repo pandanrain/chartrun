@@ -2,9 +2,9 @@
 
 # Chartrun
 
-**Turn Claude Code & Cursor into your BI team — then run every report forever at \$0 AI cost.**
+**Turn AI into your BI team — then run every report forever at \$0 AI cost.**
 
-Your coding agent already understands your business logic, enums, and settlement rules from your codebase. Chartrun gives it safe, read-only database access without ever exposing passwords, turns its work into live dashboards and daily Feishu/Slack/Email briefings, and runs everything deterministically on your own server.
+Your AI already understands your business logic, enums, and settlement rules from your codebase. Chartrun gives it safe, read-only database access without ever exposing passwords, turns its work into live dashboards and daily Feishu/Slack/Email briefings, and runs everything deterministically on your own server.
 
 **No per-seat BI tax · No cloud data uploads · \$0 LLM cost in production**
 
@@ -20,7 +20,7 @@ Your coding agent already understands your business logic, enums, and settlement
 
 <!-- Upload an .mp4 in a GitHub Issue/PR editor and paste the generated https://github.com/user-attachments/assets/... URL below to render an inline video player -->
 
-> **Demo video coming soon** — 90-second walkthrough: connect a database once → ask Claude Code / Cursor to build a multi-chart dashboard via MCP → run at \$0 token cost & export 2x HD PNG/PDF briefings.
+> **Demo video coming soon** — 90-second walkthrough: connect a database once → ask AI to build a multi-chart dashboard via MCP → run at \$0 token cost & export 2x HD PNG/PDF briefings.
 
 ---
 
@@ -32,10 +32,10 @@ Chartrun separates **AI-assisted report building** from **deterministic producti
 
 1. **Connect your data once, keep it private**
    Add PostgreSQL, MySQL, ClickHouse, SQLite, REST APIs, CSVs, or Python scripts in Chartrun. Credentials are encrypted on your own server and **never** sent to an LLM or third-party cloud.
-2. **Ask your Coding Agent in plain language**
-   Inside your own codebase, ask Claude Code, Cursor, Codex, or Windsurf:
+2. **Ask AI in plain language**
+   Inside your own codebase (or Chartrun's built-in AI Builder), simply ask:
    > *"Build a 7-day paid conversion funnel & channel ROI dashboard."*
-   Your agent reads your real ORM models and business rules, safely probes live data through Chartrun's read-only MCP sandbox (auto-limited & PII-masked), verifies data assertions, and deploys a versioned report in seconds.
+   AI reads your real ORM models and business rules, safely probes live data through Chartrun's read-only MCP sandbox (auto-limited & PII-masked), verifies data assertions, and deploys a versioned report in seconds.
 3. **Run on autopilot forever at \$0 token cost**
    Open the built-in Web console, share read-only links with stakeholders, or push scheduled daily reports straight to **Feishu, Slack, DingTalk, WeCom, Webhooks, or Email** — with 100% reproducible numbers and zero ongoing AI spend.
 
