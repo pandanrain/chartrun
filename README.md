@@ -2,15 +2,15 @@
 
 # Chartrun
 
-**Turn AI into your BI team — then run every report forever at \$0 AI cost.**
+**Fast, efficient, sustainable reporting — built by AI in minutes, run forever at \$0 AI cost.**
 
-Your AI already understands your business logic, enums, and settlement rules from your codebase. Chartrun gives it safe, read-only database access without ever exposing passwords, turns its work into live dashboards and daily Feishu/Slack/Email briefings, and runs everything deterministically on your own server.
+Most teams get stuck between **slow traditional BI** (days to build, expensive per-seat fees) and **unsustainable AI chat** (burns tokens on every refresh, inconsistent numbers). Chartrun lets AI build your dashboards once directly from your business context, then runs them deterministically on your own server — **fast to ship, efficient to run, built to last**.
 
-**No per-seat BI tax · No cloud data uploads · \$0 LLM cost in production**
+**Fast to Ship · Efficient to Run · Sustainable at Scale**
 
 **English** | [简体中文](README.zh-CN.md)
 
-[How It Works](#how-it-works) · [Demo](#product-demo) · [Why Chartrun](#why-teams-switch-to-chartrun) · [Chartrun Pro](#chartrun-pro--built-for-teams) · [Quick Start](#quick-start-2-minutes) · [Technical Reference](#technical-reference)
+[Why Fast, Efficient & Sustainable](#fast-efficient-sustainable) · [Demo](#product-demo) · [How It Works](#how-it-works) · [Chartrun Pro](#chartrun-pro--built-for-teams) · [Quick Start](#quick-start-2-minutes) · [Technical Reference](#technical-reference)
 
 </div>
 
@@ -20,44 +20,39 @@ Your AI already understands your business logic, enums, and settlement rules fro
 
 <!-- Upload an .mp4 in a GitHub Issue/PR editor and paste the generated https://github.com/user-attachments/assets/... URL below to render an inline video player -->
 
-> **Demo video coming soon** — 90-second walkthrough: connect a database once → ask AI to build a multi-chart dashboard via MCP → run at \$0 token cost & export 2x HD PNG/PDF briefings.
+> **Demo video coming soon** — 90-second walkthrough: go from a business question to a live multi-chart dashboard in minutes, running forever at \$0 token cost with automated 2x HD PNG/PDF briefings.
+
+---
+
+## Fast. Efficient. Sustainable.
+
+- **Fast — From idea to live dashboard in minutes**
+  Skip brittle drag-and-drop BI builders, manual ETL scripts, and heavy semantic layers. Describe the metric you need in plain language — AI reads your real business logic, safely probes live data without ever seeing credentials, verifies assertions, and ships a complete multi-chart dashboard in minutes.
+- **Efficient — Zero wasted work, zero waiting**
+  Extract across databases, HTTP APIs, CSVs, and scripts in parallel with incremental daily caching. Dashboards load instantly and daily visual briefings land directly in Feishu, Slack, DingTalk, WeCom, or Email — so founders, PMs, and ops never wait on manual data pulls.
+- **Sustainable — Zero token drift, zero per-seat BI tax**
+  - *Cost-sustainable*: AI is used only when creating or updating reports. Production execution costs **\$0 in LLM tokens**, and self-hosting means **unlimited viewers with no per-seat pricing**.
+  - *Metric-sustainable*: Every report is an immutable, versioned release with data-quality assertions and one-click rollback — numbers stay 100% consistent month after month instead of drifting like ad-hoc AI chats.
 
 ---
 
 ## How It Works
 
-Traditional Text-to-SQL fails because AI only sees cryptic column names (`status = 3`) — never your real business code. Traditional BI traps teams in expensive per-seat licenses and brittle drag-and-drop UIs.
-
-Chartrun separates **AI-assisted report building** from **deterministic production execution**:
-
-1. **Connect your data once, keep it private**
-   Add PostgreSQL, MySQL, ClickHouse, SQLite, REST APIs, CSVs, or Python scripts in Chartrun. Credentials are encrypted on your own server and **never** sent to an LLM or third-party cloud.
-2. **Ask AI in plain language**
-   Inside your own codebase (or Chartrun's built-in AI Builder), simply ask:
-   > *"Build a 7-day paid conversion funnel & channel ROI dashboard."*
-   AI reads your real ORM models and business rules, safely probes live data through Chartrun's read-only MCP sandbox (auto-limited & PII-masked), verifies data assertions, and deploys a versioned report in seconds.
-3. **Run on autopilot forever at \$0 token cost**
-   Open the built-in Web console, share read-only links with stakeholders, or push scheduled daily reports straight to **Feishu, Slack, DingTalk, WeCom, Webhooks, or Email** — with 100% reproducible numbers and zero ongoing AI spend.
-
----
-
-## Who It's For
-
-- **Founders & Lean Startups**: Ship executive revenue, retention, and funnel dashboards in 10 minutes instead of spending weeks setting up a BI stack or hiring a data analyst.
-- **Product, Growth & Ops Teams**: Get trustworthy daily metrics delivered directly into team group chats — no SQL needed, no *"why did yesterday's number change?"* debates.
-- **Data-Sensitive & Self-Hosted Teams**: Keep financial, payment, and user databases 100% inside your own VPC or laptop. One binary, zero SaaS data leakage.
+1. **Connect once, stay private**: Add PostgreSQL, MySQL, ClickHouse, SQLite, REST APIs, CSVs, or Python scripts. Credentials stay encrypted on your server and never leave your network.
+2. **Build with AI in minutes**: Ask AI for *"a 7-day paid conversion funnel & channel ROI dashboard."* It explores schemas through Chartrun's read-only, PII-masked MCP sandbox, passes data checks, and publishes a versioned report.
+3. **Run on autopilot forever**: Share live web dashboards or schedule daily automated briefings to team chat & email — fast, reproducible, and \$0 ongoing AI cost.
 
 ---
 
 ## Why Teams Switch to Chartrun
 
-| What Matters | AI Text-to-SQL Tools | Traditional BI (Metabase / Looker / Tableau) | **Chartrun** |
+| Dimension | Ad-hoc AI / Text-to-SQL | Traditional BI (Metabase / Looker / Tableau) | **Chartrun** |
 | --- | --- | --- | --- |
-| **Metric accuracy** | Guesses from raw table schemas; numbers drift | Manual SQL + fragile semantic layer | **Reads your real codebase** + immutable versioned pipelines |
-| **Monthly cost** | Ongoing token bill on every refresh | Steep **per-seat** monthly fees | **\$0 AI cost in production** · No per-seat BI tax |
-| **Data security** | DB schemas/rows sent to external clouds | Requires hosting heavy BI infrastructure | **100% self-hosted** · Encrypted secrets · PII-masked MCP |
-| **Cross-source reports** | Struggles across DBs + ad/payment APIs | Requires a separate data warehouse & ETL | **Built-in multi-source joins** (SQL + HTTP APIs + CSV + Python) |
-| **Time to first dashboard** | Fast, but unreliable for daily ops | Days of setup + cluster maintenance | **2 minutes** — single binary, zero external dependencies |
+| **Speed to ship** | Quick one-off answers, hard to productize | Days of SQL, ETL, and UI setup | **Minutes** from business question to live dashboard |
+| **Operational efficiency** | Manual re-prompting; slow per query | Heavy cluster maintenance & manual pulls | **Incremental cache + auto-delivered daily briefings** |
+| **Long-term sustainability** | Ongoing token bills; numbers drift over time | Steep **per-seat** fees as team grows | **\$0 production AI cost · Versioned & reproducible · No seat tax** |
+| **Data security** | Schemas/rows sent to external AI clouds | Complex infra or cloud vendor lock-in | **100% self-hosted** · Encrypted secrets · PII-masked sandbox |
+| **Cross-source reporting** | Struggles across DBs + payment/ad APIs | Requires separate data warehouse | **Built-in multi-source joins** (SQL + HTTP + CSV + Python) |
 
 ---
 
