@@ -10,9 +10,17 @@
 
 [English](README.md) | **简体中文**
 
-[三步上手](#三步完成从提问到每日汇报) · [为什么切换 Chartrun](#为什么团队选择-chartrun) · [Chartrun Pro 团队版](#chartrun-pro--为团队决策而生) · [快速开始](#2-分钟快速部署) · [技术参考](#技术参考)
+[三步上手](#三步完成从提问到每日汇报) · [产品演示](#产品演示) · [为什么切换 Chartrun](#为什么团队选择-chartrun) · [Chartrun Pro 团队版](#chartrun-pro--为团队决策而生) · [快速开始](#2-分钟快速部署) · [技术参考](#技术参考)
 
 </div>
+
+---
+
+## 产品演示
+
+<!-- 在 GitHub Issue/PR 编辑框拖入 .mp4 后，将生成的 https://github.com/user-attachments/assets/... 链接粘贴到下方即可直接内嵌播放 -->
+
+> **演示视频即将上线** — 90 秒完整流程：一次配置加密数据源 → 在 Claude Code / Cursor 中通过 MCP 生成多图看板 → 生产端 0 Token 自动运行与 2x 高清 PNG/PDF 简报导出。
 
 ---
 

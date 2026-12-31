@@ -10,9 +10,17 @@ Your coding agent already understands your business logic, enums, and settlement
 
 **English** | [简体中文](README.zh-CN.md)
 
-[How It Works](#how-it-works) · [Why Chartrun](#why-teams-switch-to-chartrun) · [Chartrun Pro](#chartrun-pro--built-for-teams) · [Quick Start](#quick-start-2-minutes) · [Technical Reference](#technical-reference)
+[How It Works](#how-it-works) · [Demo](#product-demo) · [Why Chartrun](#why-teams-switch-to-chartrun) · [Chartrun Pro](#chartrun-pro--built-for-teams) · [Quick Start](#quick-start-2-minutes) · [Technical Reference](#technical-reference)
 
 </div>
+
+---
+
+## Product Demo
+
+<!-- Upload an .mp4 in a GitHub Issue/PR editor and paste the generated https://github.com/user-attachments/assets/... URL below to render an inline video player -->
+
+> **Demo video coming soon** — 90-second walkthrough: connect a database once → ask Claude Code / Cursor to build a multi-chart dashboard via MCP → run at \$0 token cost & export 2x HD PNG/PDF briefings.
 
 ---
 
