@@ -20,7 +20,7 @@ Most teams get stuck between **slow traditional BI** (days to build, expensive p
 
 <!-- Upload an .mp4 in a GitHub Issue/PR editor and paste the generated https://github.com/user-attachments/assets/... URL below to render an inline video player -->
 
-> **Demo video coming soon** — 90-second walkthrough: go from a business question to a live multi-chart dashboard in minutes, running forever at \$0 token cost with automated 2x HD PNG/PDF briefings.
+https://github.com/user-attachments/assets/fc85c705-6108-4878-a02b-434dc52fc116
 
 ---
 
