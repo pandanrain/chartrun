@@ -20,7 +20,9 @@
 
 <!-- 在 GitHub Issue/PR 编辑框拖入 .mp4 后，将生成的 https://github.com/user-attachments/assets/... 链接粘贴到下方即可直接内嵌播放 -->
 
-> **演示视频即将上线** — 90 秒完整流程：从一句业务需求到多图看板上线，生产端 0 Token 永久自动运行并定时推送 2x 高清 PNG/PDF 简报。
+https://github.com/user-attachments/assets/dc085338-2912-4d43-9d01-bb4e8bbdf0a1
+
+
 
 ---
 
