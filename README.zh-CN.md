@@ -2,34 +2,100 @@
 
 # Chartrun
 
-**面向 Coding Agent 时代的自托管确定性报表运行时。**
+**让 Claude Code / Cursor 帮你建好数据看板，然后以 0 Token 成本永久自动运行。**
 
-让 **Claude Code、Cursor、Codex、Windsurf 或 OpenCode** 通过内置的凭据注入 MCP 沙箱探索数据结构并编写 SQL/Python 管道——随后在单个 Go 二进制中以 **0 Token 成本**确定性运行所有图表、看板与定时推送报表。
+你的 Coding Agent 已经能直接读懂业务代码里的模型、枚举与结算逻辑。Chartrun 给它提供**不暴露密码的安全只读沙箱**，把 AI 写好的分析一键变成在线看板和每日飞书/企微/钉钉/Slack 汇报，并部署在你自己的服务器上确定性运行。
+
+**无按人头 BI 席位税 · 数据不出内网 · 生产运行 0 Token 成本**
 
 [English](README.md) | **简体中文**
 
-[快速开始](#快速开始) · [为什么选择 Chartrun](#为什么选择-chartrun) · [核心特性](#核心特性) · [社区版与 Pro 对比](#社区版与-pro-对比) · [架构与参考](#架构与参考) · [参与贡献](CONTRIBUTING.md)
+[三步上手](#三步完成从提问到每日汇报) · [为什么切换 Chartrun](#为什么团队选择-chartrun) · [Chartrun Pro 团队版](#chartrun-pro--为团队决策而生) · [快速开始](#2-分钟快速部署) · [技术参考](#技术参考)
 
 </div>
 
 ---
 
-## 快速开始
+## 三步完成从提问到每日汇报
+
+市面上的 AI Text-to-SQL 工具只看得到晦涩的数据库字段（如 `status = 3`），看不懂真实业务代码，口径飘忽不定且每次刷新都在烧 Token；而传统 BI 往往按人头收取高昂年费，部署沉重，点出来的图表也难以版本化管理。
+
+Chartrun 将 **AI 辅助构建** 与 **确定性生产运行** 彻底分离：
+
+1. **接一次数据源，密码留在内网**
+   在 Chartrun 中配置 PostgreSQL、MySQL、ClickHouse、SQLite、HTTP 接口、CSV 或 Python 脚本。所有连接凭据在本地加密保存，**绝不暴露给大模型或第三方云端**。
+2. **用自然语言让 Coding Agent 干活**
+   直接在你的业务代码仓库里对 Claude Code / Cursor / Codex / Windsurf 说：
+   > *「帮我做一个近 7 天分渠道付费转化漏斗与 ROI 看板。」*
+   Agent 会结合你的真实业务代码，通过 Chartrun 内置的只读 MCP 沙箱安全探查数据（自动限流与 PII 脱敏），跑通数据断言，几秒内发布成不可变版本报表。
+3. **0 Token 永久自动运行与推送**
+   团队成员直接打开 Web 控制台或只读分享链接查看最新数据，定时任务每天自动把报表推送到**飞书、钉钉、企业微信、Slack、Webhook 或邮件**——口径 100% 稳定，后续运行不花一分钱 Token。
+
+---
+
+## 适合谁用？
+
+- **创业团队与独立产品负责人**：10 分钟搭出营收、留存、投放 ROI 核心看板，不必花几周部署重型 BI 或专门招人维护报表。
+- **产品、增长与运营团队**：每天早上在群里直接收到清晰准确的业务简报，不用学写 SQL，也不会再为「昨天和今天算出来的数怎么不一样」扯皮。
+- **注重数据主权的自托管团队**：交易、支付、用户数据 100% 留在自己的 VPC 或服务器内，单文件部署，零 SaaS 数据外泄风险。
+
+---
+
+## 为什么团队选择 Chartrun？
+
+| 团队最关心的事 | AI Text-to-SQL 工具 | 传统 BI（Metabase / Looker / Tableau） | **Chartrun** |
+| --- | --- | --- | --- |
+| **数据口径准确度** | 靠猜表字段，口径经常漂移 | 需人工维护厚重语义层 | **直接读懂业务代码** + 不可变版本发布与回滚 |
+| **长期使用成本** | 每次查数/刷新都在烧 Token | 昂贵的**按人头席位年费** | **生产 0 Token 消耗** · 无按人头席位税 |
+| **数据安全边界** | 表结构与数据传往外部云端 | 需维护多组件服务端集群 | **100% 自托管** · 凭据加密 · PII 脱敏沙箱 |
+| **跨源联合统计** | 难以关联多库与三方广告/支付 API | 需额外建设数仓与 ETL | **内置多源联合计算**（SQL + HTTP + CSV + Python） |
+| **上线速度** | 快，但不适合生产级日常汇报 | 需数天部署与权限配置 | **2 分钟启动** — 单一二进制，零外部依赖 |
+
+---
+
+## Chartrun Pro — 为团队决策而生
+
+Chartrun 采用 **Open-Core** 模式，社区版与 Pro 版打包在**同一个二进制**中。个人开发者与小团队日常建表、定时调度、多源统计与分享链接在 **Apache-2.0 社区版中永久免费**。
+
+当报表开始服务管理层与跨部门团队时，**Chartrun Pro** 为你提供开箱即用的团队治理与高管级交付能力——**一次性离线授权，不限查看人数，告别按席位订阅税**：
+
+- **高管级高清图文简报（2x PNG & PDF）**：自动把包含多个指标子 Tab 的复杂看板完整展开，渲染为 2 倍高清 PNG/PDF 直接推送到飞书、企微、钉钉、Slack 或邮件，老板和业务方无需登录即可一眼看完。
+- **细粒度团队权限控制（RBAC）**：为产品、运营、财务分配 Admin / Editor / Viewer 角色，精准授权到具体项目和报表，核心营收数据与原始 SQL 严格隔离。
+- **生产发布安全与合规审计（草稿审批 + 审计日志）**：支持让 AI 或分析师先提交草稿，管理员预览 Diff 审批后再上线；所有登录、发布、权限变更均留存可分页检索的完整审计记录。
+- **异常波动自动归因（BYOK AI）**：当日报触发数据断言告警或指标异常下跌时，使用你自己的大模型 Key 自动附带一段简明归因分析，帮团队第一时间定位问题。
+
+| 能力 | 社区版（永久免费 · Apache-2.0） | **Chartrun Pro**（`ee/LICENSE`） |
+| --- | :---: | :---: |
+| 单一二进制、Web 控制台、多源联合计算与增量缓存 | 包含 | 包含 |
+| 原生 MCP 沙箱（Claude Code / Cursor / Codex / Windsurf） | 包含 | 包含 |
+| 多项目隔离、Cron 定时调度、Webhook 推送与只读分享链接 | 包含 | 包含 |
+| **2x 高清 PNG & PDF 报表导出**（自动展开多指标子 Tab） | — | **包含** |
+| **RBAC 团队权限管理**（按项目与报表细粒度授权） | — | **包含** |
+| **操作审计日志**（服务端分页、多维度筛选追溯） | — | **包含** |
+| **草稿发布审批流**与审批通知 | — | **包含** |
+| **BYOK AI 异常归因**（告警自动附带根因摘要） | — | **包含** |
+| **授权方式** | 永久免费 | **离线永久授权 · 不限查看人数** |
+
+> **试用或获取 Chartrun Pro**
+> Pro 能力通过离线 Ed25519 许可证密钥（`CHRT-PRO-...`）原地解锁——无需联网激活、无隐私回传、支持纯内网环境部署，含 1 年版本更新。
+> 欢迎在 **GitHub Discussions** 或 **Issues** 中联系我们获取团队试用密钥或永久商业授权。
+
+---
+
+## 2 分钟快速部署
 
 ### 方式一：预编译二进制（推荐 · macOS / Linux）
 
-从 **GitHub Releases** 页面下载对应平台的压缩包（`darwin_arm64`、`linux_amd64` 或 `linux_arm64`），解压到 `PATH` 后直接初始化并启动：
+从 **GitHub Releases** 页面下载对应平台压缩包（`darwin_arm64`、`linux_amd64` 或 `linux_arm64`），放到 `PATH` 后直接启动：
 
 ```bash
 tar -xzf chartrun_v0.1.0_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz
 sudo mv chartrun /usr/local/bin/
 
 chartrun init       # 初始化 ~/.chartrun 并自动为本机 Coding Agent 配置 MCP
-chartrun start -d   # 后台启动 Web 控制台与内置 Cron 调度器
-chartrun status     # 查看服务健康状态、PID 与控制台地址（默认 127.0.0.1:8080）
+chartrun start -d   # 后台启动 Web 控制台与定时调度器
+chartrun status     # 查看服务状态与控制台地址（默认 127.0.0.1:8080）
 ```
-
-首次打开 Web 控制台会引导你设置管理员密码并配置第一个数据源（或直接浏览内置示例工作区）。
 
 ### 方式二：Docker Compose
 
@@ -37,23 +103,17 @@ chartrun status     # 查看服务健康状态、PID 与控制台地址（默认
 docker compose up --build
 ```
 
-> **关于 Docker 内的 Pro PNG/PDF 导出**：slim 运行时镜像默认不包含 Chromium 以保持镜像精简。如需使用无头浏览器 PNG/PDF 渲染，建议直接在安装有 Chrome/Chromium 的宿主机运行原生二进制，或在自定义镜像层中安装 `chromium` 并按需配置 `CHARTRUN_CHROME_PATH`。
+> **提示（Docker 内的 Pro PNG/PDF 导出）**：slim 运行时镜像默认不包含 Chromium 以保持精简。如需使用无头浏览器导出 PNG/PDF，建议在安装有 Chrome/Chromium 的宿主机运行原生二进制，或在自定义镜像层中安装 `chromium` 并按需配置 `CHARTRUN_CHROME_PATH`。
 
-### 方式三：从源码构建
+### 方式三：源码构建与内置示例体验
 
-需要 **Go 1.25+**（开启 `CGO_ENABLED=1`）和 **Node.js 22+**：
+需要 **Go 1.25+**（`CGO_ENABLED=1`）和 **Node.js 22+**：
 
 ```bash
-make web            # 构建内嵌 React 19 前端控制台
-make build          # 构建单一 Go 二进制 -> bin/chartrun
-make check          # 运行 Go 竞态测试 + 前端 Vitest + TypeScript 构建检查
-make init           # 安装到全局 PATH 并执行 chartrun init
+make init           # 编译内嵌 React 19 控制台与 Go 二进制、安装到 PATH 并初始化
 chartrun start -d
-```
 
-无需外部数据库，直接体验内置多源联邦示例管道：
-
-```bash
+# 或无需外部数据库，直接体验内置多源联邦示例看板：
 python3 scripts/seed_demo.py
 ./bin/chartrun dry-run --pipeline examples/workspace/pipelines/daily_channel_roi
 ./bin/chartrun preview --workspace examples/workspace
@@ -61,53 +121,10 @@ python3 scripts/seed_demo.py
 
 ---
 
-## 为什么选择 Chartrun？
-
-每次刷新看板都调用大模型做 Text-to-SQL 既慢又贵，而且口径容易漂移；而传统 BI 往往需要维护庞大的服务端集群，在 Web 界面里点选出来的配置也难以做代码审查与版本回滚。Chartrun 将 **AI 辅助构建** 与 **确定性生产执行** 彻底解耦：
-
-| 维度 | 临时 AI / Text-to-SQL | 传统 BI（Metabase / Superset） | Chartrun |
-| --- | --- | --- | --- |
-| **生产运行成本** | 每次查询/刷新都在消耗 Token | 需维护较重的服务端组件 | **0 Token** — 确定性 SQL + DuckDB + Parquet |
-| **口径确定性与可追溯** | Prompt 或模型波动导致数字变化 | 界面配置难以 Diff 与 Code Review | **Workspace-as-Code** + 不可变版本发布与一键回滚 |
-| **跨源关联计算** | 手动导出拼接或临时脚本 | 依赖额外数仓 / ETL 链路 | **内置 DuckDB** 直接联邦关联 SQL、HTTP、CSV 与 Python 脚本 |
-| **Agent 安全边界** | 容易把数据库密码放进 `.env` 或 Prompt | 并非为 Coding Agent 设计 | **凭据注入 MCP 沙箱**：只读 SQL 守卫、`LIMIT 100`、PII 脱敏 |
-| **部署体积** | 云端 SaaS 或零散脚本 | Postgres + Redis + Worker + Web | **单个 Go 二进制**（内嵌 React 19 控制台 + SQLite WAL + Cron） |
-
----
-
-## 核心特性
-
-- **原生适配 Coding Agent（`chartrun mcp`）**：`chartrun init` 自动为 **Claude Code、Cursor、Codex、Windsurf、OpenCode** 接入内置 MCP 服务。Agent 可以查看表结构、执行受保护的只读探查查询（自动 `LIMIT 100` 与 PII 脱敏/哈希）、本地 `dry-run` 并发布管道，**全程不接触真实数据库密码或 API Key**。
-- **多源并发抽取与内置 DuckDB 联邦**：支持 **PostgreSQL、MySQL、ClickHouse、SQLite、CSV、声明式 HTTP API**（带 SSRF 防护）以及 **隔离的 Python/Shell 脚本**，在进程内直接通过 DuckDB 完成关联与指标计算。
-- **Parquet 按天增量分区缓存**：支持按天分区缓存（`partition_by: dt`、`immutable_after: 2d`）、Singleflight 并发去重，以及内置数据质量断言（行数、非空、区间、自定义 SQL）。
-- **多图表组合报表与动态日期宏**：支持多面板看板排版、相对日期宏（`today`、`today-6d`、`today-29d`）、交互式筛选参数、多指标子 Tab 切换，以及可撤销的只读分享链接。
-- **零依赖定时调度与多渠道推送**：内置 5 段式 Cron 调度器与 `readiness_sensor` 指数退避就绪检测，支持推送到 **飞书、Slack、钉钉、企业微信、通用 Webhook 及 SMTP 邮件**。
-- **安全加密与多项目隔离**：数据源凭据采用 AES-256-GCM 静态加密，内置严格只读 SQL 词法守卫，支持多项目工作区与数据源隔离，遗忘密码时可通过 `chartrun reset-password` 本地重置。
-
----
-
-## 社区版与 Pro 对比
-
-Chartrun 采用 **Open-Core** 架构，以**单一二进制**分发。社区版遵循 **Apache-2.0** 协议永久免费；Pro 能力通过离线 Ed25519 签名许可证（`CHRT-PRO-...`）原地解锁，无需联网校验。
-
-| 能力 | 社区版（Apache-2.0） | Pro 版（`ee/LICENSE`） |
-| --- | :---: | :---: |
-| 单一二进制、Web 控制台、内置 DuckDB 与 SQLite WAL | 支持 | 支持 |
-| 全部数据源抽取器（Postgres / MySQL / ClickHouse / SQLite / HTTP / CSV / Script） | 支持 | 支持 |
-| 内置 MCP 沙箱（`chartrun mcp`）与本地 AI Builder | 支持 | 支持 |
-| 多项目隔离、Cron 定时调度、Webhook 推送与只读分享链接 | 支持 | 支持 |
-| 无头 Chromium **2x 高清 PNG & PDF** 导出（自动展开多指标子 Tab） | — | 支持 |
-| **RBAC 团队权限**（Admin / Editor / Viewer，按项目与报表细粒度授权） | — | 支持 |
-| **操作审计日志**（服务端分页、按项目与动作筛选） | — | 支持 |
-| **草稿发布审批**流程与审批通知 | — | 支持 |
-| **BYOK AI 异常归因**（断言告警或运行失败时自动生成归因摘要） | — | 支持 |
-
----
-
-## 架构与参考
+## 技术参考
 
 <details>
-<summary><strong>架构总览</strong></summary>
+<summary><strong>系统架构总览</strong></summary>
 
 ```text
 +-------------------------------------------------------------------------+
@@ -152,41 +169,17 @@ Chartrun 采用 **Open-Core** 架构，以**单一二进制**分发。社区版�
 </details>
 
 <details>
-<summary><strong>目录结构</strong></summary>
-
-- `cmd/chartrun/` — 单一二进制 CLI 入口（`init`、`start`、`stop`、`status`、`logs`、`reset-password`、`uninstall`、`mcp`、`preview`、`deploy`、`dry-run`、`source`、`init-db`、`license`）。
-- `internal/contract/` — 领域模型、6 类型 Parquet 契约、存储与抽取器接口定义。
-- `internal/crypto/` — AES-256-GCM 凭据静态加密。
-- `internal/sqlguard/` — 只读 SQL 词法守卫与自动 `LIMIT` 保护。
-- `internal/pii/` — MCP 探查结果 PII 脱敏（mask/hash）。
-- `internal/parquetio/` — 流式 Parquet 写入（10,000 行 RowGroup，原子落盘）。
-- `internal/store/sqlite/` — SQLite (WAL) 元数据、不可变版本、运行记录、RBAC 用户、审计日志与 MCP Token 存储。
-- `internal/extractor/` — 原生 SQL（`sqlite`/`postgres`/`mysql`/`clickhouse`）、CSV、声明式 HTTP（含 SSRF 防护）与隔离的 Python/Shell 脚本抽取器。
-- `internal/cache/` — 按天 Parquet 分区增量缓存（`partition_by: dt`、`immutable_after: 2d`）与 Singleflight 去重。
-- `internal/federation/` — 内置 DuckDB 联邦引擎、标准算子与数据质量断言。
-- `internal/engine/` — 并发抽取编排、相对日期宏解析与数据源并发/QPS 限流。
-- `internal/mcp/` — JSON-RPC 2.0 stdio 与 HTTP SSE MCP 沙箱服务及本机 Coding Agent 自动配置器。
-- `internal/scheduler/` — 零依赖 5 段式 Cron 调度器。
-- `internal/server/` — Chi REST API、会话认证、RBAC、内嵌 SPA 与 `/_internal/render-frame`。
-- `internal/license/` & `internal/pro/` — Ed25519 离线 Pro 许可证签发/验签与特性门控。
-- `internal/report/`、`internal/notifier/`、`internal/renderer/` — 多图表组合报表、`readiness_sensor` 指数退避、多渠道推送通知与无头 Chromium CDP PNG/PDF 渲染池。
-- `ee/` — Chartrun Pro 商业扩展（`ee/byok/`、`ee/draft/`），遵循 `ee/LICENSE`。
-- `web/` — React 19 + Tailwind CSS v4 + Recharts 控制台（`embed.go`）、Vitest 单测与 Playwright E2E 测试。
-- `examples/workspace/` — Workspace-as-Code 示例工作区（`SKILL.md`、`context/`、`extractors/`、`pipelines/`、`reports/`）。
-
-</details>
-
-<details>
-<summary><strong>测试与开发</strong></summary>
+<summary><strong>代码目录与测试</strong></summary>
 
 - **全量校验**：`make check`（`gofmt`、`go vet`、`go test -race ./...`、Vitest、`tsc -b`、`vite build`）。
-- **后端测试**：`go test -race ./...`（含 `internal/server/e2e_full_test.go` 全链路 API E2E）。
-- **前端单测**：`cd web && npm run test`（Vitest + React Testing Library）。
-- **前端浏览器 E2E**：
-  ```bash
-  cd web && npx playwright install chromium
-  CHARTRUN_E2E_PASSWORD=<your-password> npm run test:e2e
-  ```
+- **前端浏览器 E2E**：`cd web && npx playwright install chromium && CHARTRUN_E2E_PASSWORD=<pw> npm run test:e2e`。
+- **核心模块**：
+  - `cmd/chartrun/` — 单一二进制 CLI 入口与后台守护进程管理。
+  - `internal/extractor/`、`internal/federation/`、`internal/cache/`、`internal/engine/` — 多源抽取器（Postgres/MySQL/ClickHouse/SQLite/HTTP/CSV/Script）、内置 DuckDB 联邦引擎、按天 Parquet 增量缓存、动态日期宏与数据断言。
+  - `internal/mcp/`、`internal/sqlguard/`、`internal/pii/`、`internal/crypto/` — 凭据注入 MCP 沙箱、只读 SQL 守卫、PII 脱敏与 AES-256-GCM 静态加密。
+  - `internal/server/`、`internal/scheduler/`、`internal/notifier/`、`internal/renderer/` — REST API、RBAC、Cron 调度、多渠道推送与无头 Chromium CDP 渲染池。
+  - `ee/` — Chartrun Pro 商业扩展（`ee/byok/`、`ee/draft/`），遵循 `ee/LICENSE`。
+  - `web/` — 内嵌 React 19 + Tailwind CSS v4 + Recharts 控制台。
 
 </details>
 

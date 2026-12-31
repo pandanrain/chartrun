@@ -2,23 +2,91 @@
 
 # Chartrun
 
-**Self-hosted, deterministic reporting runtime built for the Coding Agent era.**
+**Turn Claude Code & Cursor into your BI team — then run every report forever at \$0 AI cost.**
 
-Let **Claude Code, Cursor, Codex, Windsurf, or OpenCode** explore schemas and author SQL/Python pipelines through a credential-injected MCP sandbox — then run every chart, dashboard, and scheduled report **deterministically at 0 tokens** inside a single Go binary.
+Your coding agent already understands your business logic, enums, and settlement rules from your codebase. Chartrun gives it safe, read-only database access without ever exposing passwords, turns its work into live dashboards and daily Feishu/Slack/Email briefings, and runs everything deterministically on your own server.
+
+**No per-seat BI tax · No cloud data uploads · \$0 LLM cost in production**
 
 **English** | [简体中文](README.zh-CN.md)
 
-[Quick Start](#quick-start) · [Why Chartrun](#why-chartrun) · [Core Features](#core-features) · [Community vs. Pro](#community-vs-pro) · [Reference](#architecture--reference) · [Contributing](CONTRIBUTING.md)
+[How It Works](#how-it-works) · [Why Chartrun](#why-teams-switch-to-chartrun) · [Chartrun Pro](#chartrun-pro--built-for-teams) · [Quick Start](#quick-start-2-minutes) · [Technical Reference](#technical-reference)
 
 </div>
 
 ---
 
-## Quick Start
+## How It Works
 
-### Option A: Prebuilt Binary *(Recommended · macOS & Linux)*
+Traditional Text-to-SQL fails because AI only sees cryptic column names (`status = 3`) — never your real business code. Traditional BI traps teams in expensive per-seat licenses and brittle drag-and-drop UIs.
 
-Download the archive for your platform (`darwin_arm64`, `linux_amd64`, or `linux_arm64`) from the **GitHub Releases** page, install `chartrun` into your `PATH`, and initialize:
+Chartrun separates **AI-assisted report building** from **deterministic production execution**:
+
+1. **Connect your data once, keep it private**
+   Add PostgreSQL, MySQL, ClickHouse, SQLite, REST APIs, CSVs, or Python scripts in Chartrun. Credentials are encrypted on your own server and **never** sent to an LLM or third-party cloud.
+2. **Ask your Coding Agent in plain language**
+   Inside your own codebase, ask Claude Code, Cursor, Codex, or Windsurf:
+   > *"Build a 7-day paid conversion funnel & channel ROI dashboard."*
+   Your agent reads your real ORM models and business rules, safely probes live data through Chartrun's read-only MCP sandbox (auto-limited & PII-masked), verifies data assertions, and deploys a versioned report in seconds.
+3. **Run on autopilot forever at \$0 token cost**
+   Open the built-in Web console, share read-only links with stakeholders, or push scheduled daily reports straight to **Feishu, Slack, DingTalk, WeCom, Webhooks, or Email** — with 100% reproducible numbers and zero ongoing AI spend.
+
+---
+
+## Who It's For
+
+- **Founders & Lean Startups**: Ship executive revenue, retention, and funnel dashboards in 10 minutes instead of spending weeks setting up a BI stack or hiring a data analyst.
+- **Product, Growth & Ops Teams**: Get trustworthy daily metrics delivered directly into team group chats — no SQL needed, no *"why did yesterday's number change?"* debates.
+- **Data-Sensitive & Self-Hosted Teams**: Keep financial, payment, and user databases 100% inside your own VPC or laptop. One binary, zero SaaS data leakage.
+
+---
+
+## Why Teams Switch to Chartrun
+
+| What Matters | AI Text-to-SQL Tools | Traditional BI (Metabase / Looker / Tableau) | **Chartrun** |
+| --- | --- | --- | --- |
+| **Metric accuracy** | Guesses from raw table schemas; numbers drift | Manual SQL + fragile semantic layer | **Reads your real codebase** + immutable versioned pipelines |
+| **Monthly cost** | Ongoing token bill on every refresh | Steep **per-seat** monthly fees | **\$0 AI cost in production** · No per-seat BI tax |
+| **Data security** | DB schemas/rows sent to external clouds | Requires hosting heavy BI infrastructure | **100% self-hosted** · Encrypted secrets · PII-masked MCP |
+| **Cross-source reports** | Struggles across DBs + ad/payment APIs | Requires a separate data warehouse & ETL | **Built-in multi-source joins** (SQL + HTTP APIs + CSV + Python) |
+| **Time to first dashboard** | Fast, but unreliable for daily ops | Days of setup + cluster maintenance | **2 minutes** — single binary, zero external dependencies |
+
+---
+
+## Chartrun Pro — Built for Teams
+
+Chartrun is **Open-Core** and ships in a **single unified binary**. Everything an individual builder or dev team needs to build, schedule, and share deterministic dashboards is **free forever under Apache-2.0**.
+
+When your whole company relies on daily reports, **Chartrun Pro** unlocks executive delivery and enterprise-grade team governance — with a **perpetual offline license and zero per-seat pricing**:
+
+- **Executive-Ready Visual Briefings (HD PNG & PDF)**: Automatically render crisp 2x Retina PNG and PDF snapshots — expanding every multi-metric tab into a complete visual grid — and deliver them straight into Feishu, Slack, DingTalk, WeCom, or Email. Leadership sees the full picture without logging in.
+- **Team Access Control (RBAC)**: Give Product, Ops, and Finance members read-only access scoped strictly to their assigned projects and reports, while keeping raw SQL and database connections locked to engineers.
+- **Safe Production Governance (Draft Approval + Audit Logs)**: Let AI agents or teammates submit dashboard updates as drafts for admin review before going live, backed by a complete, filterable audit trail of every action.
+- **Instant Anomaly Explanations (BYOK AI)**: When a daily KPI breaks a data assertion or fails, automatically attach a plain-language root-cause summary to the alert using your own LLM API key.
+
+| Capability | Community (Free · Apache-2.0) | **Chartrun Pro** (`ee/LICENSE`) |
+| --- | :---: | :---: |
+| Single binary, Web Console, Multi-source Joins & Caching | Included | Included |
+| Built-in MCP Sandbox for Claude Code / Cursor / Codex / Windsurf | Included | Included |
+| Multi-project workspaces, Cron scheduling, Webhooks & Share Links | Included | Included |
+| **HD (2x) PNG & PDF Report Exports** (with multi-tab expansion) | — | **Included** |
+| **Role-Based Access Control (RBAC)** per project & report | — | **Included** |
+| **Audit Logs** (paginated, filterable compliance trail) | — | **Included** |
+| **Draft Release Approval** workflow & approval notifications | — | **Included** |
+| **BYOK AI Anomaly Attribution** on metric alerts | — | **Included** |
+| **Licensing Model** | Free Forever | **Offline Perpetual · Unlimited Viewers** |
+
+> **Evaluate or License Chartrun Pro**
+> Pro unlocks offline in the exact same binary via a signed Ed25519 key (`CHRT-PRO-...`) — no cloud activation, no phone-home, air-gapped VPC ready, includes 1 year of updates.
+> Open a **GitHub Discussion** or **Issue** to request a team trial key or perpetual license.
+
+---
+
+## Quick Start (2 Minutes)
+
+### Option 1: Prebuilt Binary *(Recommended · macOS & Linux)*
+
+Download the archive for your platform (`darwin_arm64`, `linux_amd64`, or `linux_arm64`) from the **GitHub Releases** page, move `chartrun` into your `PATH`, and start:
 
 ```bash
 tar -xzf chartrun_v0.1.0_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz
@@ -26,34 +94,26 @@ sudo mv chartrun /usr/local/bin/
 
 chartrun init       # Initialize ~/.chartrun & auto-connect local Coding Agents via MCP
 chartrun start -d   # Start Web Console & Cron scheduler in the background
-chartrun status     # Check health, PID, and local console address (default 127.0.0.1:8080)
+chartrun status     # Show health, PID, and console URL (default 127.0.0.1:8080)
 ```
 
-On first open, the Web Console walks you through setting an admin password and adding your first datasource (or exploring the built-in example workspace).
-
-### Option B: Docker Compose
+### Option 2: Docker Compose
 
 ```bash
 docker compose up --build
 ```
 
-> **Note on Pro PNG/PDF exports in Docker**: The slim runtime image omits Chromium to stay lightweight. For headless PNG/PDF rendering, either run the native binary on a host with Chrome/Chromium installed, or install `chromium` in a custom image layer and set `CHARTRUN_CHROME_PATH` if needed.
+> **Note (Pro PNG/PDF exports in Docker)**: The slim Docker image omits Chromium to stay lightweight. For headless PNG/PDF rendering, run the native binary on a host with Chrome/Chromium installed, or install `chromium` in a custom image layer and set `CHARTRUN_CHROME_PATH` if needed.
 
-### Option C: Build from Source
+### Option 3: Build from Source & Try Demo Data
 
-Requires **Go 1.25+** (with `CGO_ENABLED=1`) and **Node.js 22+**:
+Requires **Go 1.25+** (`CGO_ENABLED=1`) and **Node.js 22+**:
 
 ```bash
-make web            # Build embedded React 19 console
-make build          # Build unified single binary -> bin/chartrun
-make check          # Run Go race-checked tests + Vitest + TypeScript build
-make init           # Install into PATH and run chartrun init
+make init           # Build embedded React 19 UI + Go binary, install to PATH, and init
 chartrun start -d
-```
 
-To try the multi-source example pipeline immediately without setting up external databases:
-
-```bash
+# Or try the multi-source example pipeline immediately without external databases:
 python3 scripts/seed_demo.py
 ./bin/chartrun dry-run --pipeline examples/workspace/pipelines/daily_channel_roi
 ./bin/chartrun preview --workspace examples/workspace
@@ -61,50 +121,7 @@ python3 scripts/seed_demo.py
 
 ---
 
-## Why Chartrun?
-
-Running LLM Text-to-SQL on every dashboard load is slow, expensive, and non-deterministic. Maintaining traditional BI stacks means managing JVM/Python clusters and clicking through brittle UI builders. Chartrun separates **AI-assisted authoring** from **deterministic execution**:
-
-| Dimension | Ad-hoc AI / Text-to-SQL | Traditional BI (Metabase / Superset) | Chartrun |
-| --- | --- | --- | --- |
-| **Production runtime cost** | Tokens spent on every query/refresh | Low, but heavy server infrastructure | **0 tokens** — deterministic SQL + DuckDB + Parquet |
-| **Reproducibility & drift** | Prompt/model drift changes numbers | UI state hard to diff or code-review | **Workspace-as-Code** + immutable versioned releases & rollback |
-| **Multi-source joins** | Manual copy-paste or fragile scripts | Requires external warehouse / ETL | **Embedded DuckDB** federates SQL, HTTP, CSV, and Python scripts |
-| **Agent security** | Raw DB credentials in `.env` / prompts | Not built for Coding Agents | **Credential-injected MCP** with read-only SQL guard, `LIMIT 100`, and PII redaction |
-| **Deployment footprint** | Hosted SaaS or custom scripts | Postgres + Redis + Worker + Web | **Single Go binary** (embedded React 19 UI + SQLite WAL + Cron) |
-
----
-
-## Core Features
-
-- **Coding Agent Native (`chartrun mcp`)**: `chartrun init` auto-configures **Claude Code, Cursor, Codex, Windsurf, and OpenCode** to talk to Chartrun's built-in MCP server. Agents can inspect schemas, run guarded read-only exploration queries (`LIMIT 100`, automatic PII masking/hashing), dry-run pipelines, and deploy — **without ever seeing raw database passwords or API keys**.
-- **Multi-Source Embedded DuckDB Federation**: Extract concurrently from **PostgreSQL, MySQL, ClickHouse, SQLite, CSV, declarative HTTP APIs** (with SSRF protection), and **isolated Python/Shell scripts**, then join and transform them in-process via embedded DuckDB.
-- **Incremental Parquet Partition Cache**: Partitioned daily Parquet caching (`partition_by: dt`, `immutable_after: 2d`) with Singleflight deduplication and data-quality assertions (`row_count`, `not_null`, `range`, custom SQL).
-- **Multi-Chart Reports & Dynamic Date Macros**: Compose multi-panel dashboards with relative date macros (`today`, `today-6d`, `today-29d`), interactive filter controls, multi-metric tab switching, and revocable read-only share links.
-- **Zero-Dependency Scheduling & Delivery**: Built-in 5-field Cron scheduler with `readiness_sensor` exponential backoff and outbound notifications to **Feishu, Slack, DingTalk, WeCom, generic Webhooks, and SMTP email**.
-- **Security & Multi-Project Isolation**: AES-256-GCM encryption at rest for datasource secrets, strict read-only SQL lexer/guard, per-project workspaces and datasource isolation, and local password recovery via `chartrun reset-password`.
-
----
-
-## Community vs. Pro
-
-Chartrun follows an **Open-Core** model distributed in a **single unified binary**. Community features are permanently free under **Apache-2.0**; Pro capabilities unlock offline via an Ed25519-signed license key (`CHRT-PRO-...`) with no phone-home required.
-
-| Capability | Community (Apache-2.0) | Pro (`ee/LICENSE`) |
-| --- | :---: | :---: |
-| Single binary, Web Console, Embedded DuckDB & SQLite WAL | Yes | Yes |
-| All extractors (Postgres, MySQL, ClickHouse, SQLite, HTTP, CSV, Script) | Yes | Yes |
-| Built-in MCP Sandbox (`chartrun mcp`) & Local AI Builder | Yes | Yes |
-| Multi-project workspaces, Cron scheduler, Webhooks & Share Links | Yes | Yes |
-| High-DPI (2x) Headless Chromium **PNG & PDF** report export (with multi-tab expansion) | — | Yes |
-| **RBAC** (Admin / Editor / Viewer, per-project & per-report scoping) | — | Yes |
-| **Audit Logs** (paginated, filterable activity trail) | — | Yes |
-| **Draft Release Approval** workflow & approval notifications | — | Yes |
-| **BYOK AI Anomaly Attribution** on assertion/run alerts | — | Yes |
-
----
-
-## Architecture & Reference
+## Technical Reference
 
 <details>
 <summary><strong>Architecture Overview</strong></summary>
@@ -152,41 +169,17 @@ Chartrun follows an **Open-Core** model distributed in a **single unified binary
 </details>
 
 <details>
-<summary><strong>Project Layout</strong></summary>
-
-- `cmd/chartrun/` — Single-binary CLI entrypoint (`init`, `start`, `stop`, `status`, `logs`, `reset-password`, `uninstall`, `mcp`, `preview`, `deploy`, `dry-run`, `source`, `init-db`, `license`).
-- `internal/contract/` — Domain models, 6-type Parquet contract, Repository & Extractor interfaces.
-- `internal/crypto/` — AES-256-GCM credential encryption at rest.
-- `internal/sqlguard/` — Read-only SQL lexer/guard & automatic `LIMIT` protection.
-- `internal/pii/` — PII redaction (mask/hash) for MCP exploration outputs.
-- `internal/parquetio/` — Streaming Parquet writer (10,000-row RowGroups, atomic writes).
-- `internal/store/sqlite/` — SQLite (WAL) metadata, immutable versions, runs, RBAC users, audit logs, and MCP token store.
-- `internal/extractor/` — Native SQL (`sqlite`/`postgres`/`mysql`/`clickhouse`), CSV, declarative HTTP (with SSRF protection), and isolated Python/Shell script extractors.
-- `internal/cache/` — Daily partition incremental cache (`partition_by: dt`, `immutable_after: 2d`) & Singleflight deduplication.
-- `internal/federation/` — Embedded DuckDB engine + standard operators + data-quality assertions.
-- `internal/engine/` — Concurrent fan-out orchestration, relative date macro resolution, & per-source concurrency/QPS limiter.
-- `internal/mcp/` — JSON-RPC 2.0 stdio & HTTP SSE MCP sandbox server + local Coding Agent auto-configurator.
-- `internal/scheduler/` — Zero-dependency 5-field Cron scheduler.
-- `internal/server/` — Chi REST API, session auth, RBAC, embedded SPA & `/_internal/render-frame`.
-- `internal/license/` & `internal/pro/` — Ed25519 offline Pro license signing/verification & runtime feature gating.
-- `internal/report/`, `internal/notifier/`, `internal/renderer/` — Multi-chart Report grid, `readiness_sensor` exponential backoff, Webhook/Slack/Feishu/SMTP notifications, and pooled Headless Chromium CDP PNG/PDF renderer.
-- `ee/` — Commercial Chartrun Pro extensions (`ee/byok/`, `ee/draft/`), governed by `ee/LICENSE`.
-- `web/` — React 19 + Tailwind CSS v4 + Recharts console (`embed.go`), Vitest unit tests, and Playwright E2E tests.
-- `examples/workspace/` — Reference Workspace-as-Code (`SKILL.md`, `context/`, `extractors/`, `pipelines/`, `reports/`).
-
-</details>
-
-<details>
-<summary><strong>Testing & Development</strong></summary>
+<summary><strong>Project Layout & Testing</strong></summary>
 
 - **Full verification**: `make check` (`gofmt`, `go vet`, `go test -race ./...`, Vitest, `tsc -b`, `vite build`).
-- **Backend only**: `go test -race ./...` (unit tests + hermetic API E2E suite in `internal/server/e2e_full_test.go`).
-- **Frontend unit tests**: `cd web && npm run test` (Vitest + React Testing Library).
-- **Frontend browser E2E**:
-  ```bash
-  cd web && npx playwright install chromium
-  CHARTRUN_E2E_PASSWORD=<your-password> npm run test:e2e
-  ```
+- **Frontend Browser E2E**: `cd web && npx playwright install chromium && CHARTRUN_E2E_PASSWORD=<pw> npm run test:e2e`.
+- **Key directories**:
+  - `cmd/chartrun/` — Single-binary CLI entrypoint & daemon lifecycle.
+  - `internal/extractor/`, `internal/federation/`, `internal/cache/`, `internal/engine/` — Multi-source extractors (Postgres/MySQL/ClickHouse/SQLite/HTTP/CSV/Script), embedded DuckDB federation, daily Parquet partition cache, relative date macros, and assertions.
+  - `internal/mcp/`, `internal/sqlguard/`, `internal/pii/`, `internal/crypto/` — Credential-injected MCP sandbox, read-only SQL guard, PII redaction, and AES-256-GCM encryption.
+  - `internal/server/`, `internal/scheduler/`, `internal/notifier/`, `internal/renderer/` — REST API, RBAC, Cron scheduler, multi-channel notifications, and Headless Chromium CDP renderer.
+  - `ee/` — Commercial Chartrun Pro extensions (`ee/byok/`, `ee/draft/`), governed by `ee/LICENSE`.
+  - `web/` — Embedded React 19 + Tailwind CSS v4 + Recharts console.
 
 </details>
 
