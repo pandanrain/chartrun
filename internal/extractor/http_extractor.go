@@ -6,15 +6,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/pandanrain/chartrun/internal/contract"
 )
 
-const defaultMaxHTTPBodyBytes = 10 << 20 // 10 MiB
+const (
+	defaultMaxHTTPBodyBytes = 10 << 20 // 10 MiB
+	defaultHTTPTimeout      = 30 * time.Second
+)
 
 // HTTPExtractor executes declarative REST/GraphQL requests with server-side secret injection.
 type HTTPExtractor struct {
@@ -25,7 +31,7 @@ var _ contract.Extractor = (*HTTPExtractor)(nil)
 
 func NewHTTPExtractor(client *http.Client) *HTTPExtractor {
 	if client == nil {
-		client = &http.Client{}
+		client = &http.Client{Timeout: defaultHTTPTimeout}
 	}
 	return &HTTPExtractor{client: client}
 }
@@ -57,6 +63,9 @@ func (e *HTTPExtractor) Extract(ctx context.Context, req contract.ExtractRequest
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse http url: %w", err)
+	}
+	if err := validateHTTPTargetURL(parsedURL); err != nil {
+		return nil, err
 	}
 	if len(cfg.QueryParams) > 0 {
 		q := parsedURL.Query()
@@ -134,6 +143,35 @@ func (e *HTTPExtractor) Extract(ctx context.Context, req contract.ExtractRequest
 		schema: schema,
 		items:  items,
 	}, nil
+}
+
+// validateHTTPTargetURL blocks non-HTTP(S) schemes and cloud metadata / link-local IPs
+// (169.254.0.0/16, fe80::/10) to mitigate SSRF unless CHARTRUN_ALLOW_PRIVATE_HTTP=true.
+func validateHTTPTargetURL(u *url.URL) error {
+	if u == nil {
+		return fmt.Errorf("http url is empty")
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("http extractor only allows http/https schemes, got %q", u.Scheme)
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("CHARTRUN_ALLOW_PRIVATE_HTTP")), "true") {
+		return nil
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return fmt.Errorf("http url missing host")
+	}
+	switch host {
+	case "metadata.google.internal", "metadata.goog", "metadata.azure.com", "instance-data", "instance-data.ec2.internal":
+		return fmt.Errorf("http extractor blocked cloud metadata host %s", host)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.String() == "100.100.100.200" {
+			return fmt.Errorf("http extractor blocked link-local/metadata IP %s", host)
+		}
+	}
+	return nil
 }
 
 func interpolateTemplate(tmpl string, secrets map[string]string, params map[string]any) string {

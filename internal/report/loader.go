@@ -60,3 +60,24 @@ func SaveWorkspaceReport(workspaceDir string, spec ReportSpec) error {
 	target := filepath.Join(dir, spec.Name+".yaml")
 	return os.WriteFile(target, raw, 0o644)
 }
+
+// DeleteWorkspaceReport removes workspaceDir/reports/<name>.yaml (or .yml).
+func DeleteWorkspaceReport(workspaceDir, name string) error {
+	if strings.TrimSpace(workspaceDir) == "" || strings.TrimSpace(name) == "" {
+		return fmt.Errorf("workspaceDir and report name are required")
+	}
+	dir := filepath.Join(workspaceDir, "reports")
+	removed := false
+	for _, ext := range []string{".yaml", ".yml"} {
+		p := filepath.Join(dir, name+ext)
+		if err := os.Remove(p); err == nil {
+			removed = true
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if !removed {
+		return os.ErrNotExist
+	}
+	return nil
+}

@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -35,9 +41,10 @@ import (
 	"github.com/pandanrain/chartrun/internal/server"
 	"github.com/pandanrain/chartrun/internal/sqlguard"
 	"github.com/pandanrain/chartrun/internal/store/sqlite"
+	"github.com/pandanrain/chartrun/internal/workspace"
 )
 
-const version = "0.5.0"
+var version = "v0.1.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -46,20 +53,36 @@ func main() {
 	}
 
 	switch os.Args[1] {
+	case "help", "-h", "--help":
+		printUsage()
 	case "version", "-v", "--version":
 		fmt.Printf("chartrun %s (%s)\n", version, pro.Edition)
-	case "init-db":
-		runInitDB(os.Args[2:])
-	case "dry-run":
-		runDryRun(os.Args[2:])
-	case "mcp":
-		runMCP(os.Args[2:])
-	case "serve":
-		runServe(os.Args[2:])
+	case "init":
+		runInit(os.Args[2:])
+	case "uninstall":
+		runUninstall(os.Args[2:])
+	case "start":
+		runStart(os.Args[2:])
+	case "stop":
+		runStop(os.Args[2:])
+	case "status":
+		runStatus(os.Args[2:])
+	case "logs":
+		runLogs(os.Args[2:])
 	case "preview":
 		runPreview(os.Args[2:])
+	case "dry-run":
+		runDryRun(os.Args[2:])
 	case "deploy":
 		runDeploy(os.Args[2:])
+	case "mcp":
+		runMCP(os.Args[2:])
+	case "source":
+		runSource(os.Args[2:])
+	case "reset-password":
+		runResetPassword(os.Args[2:])
+	case "init-db":
+		runInitDB(os.Args[2:])
 	case "license":
 		runLicense(os.Args[2:])
 	default:
@@ -72,21 +95,57 @@ func main() {
 func printUsage() {
 	fmt.Println(`Chartrun — Self-hosted deterministic reporting runtime
 
-Usage:
-  chartrun version                             Print version and edition (community/pro)
-  chartrun init-db [--db PATH]                 Initialize SQLite (WAL) metadata database
-  chartrun dry-run --pipeline DIR [flags]      Run a multi-source pipeline (extract + DuckDB + assertions)
-  chartrun mcp [flags]                         Start credential-injected MCP sandbox over stdio (local or --server/--token)
-  chartrun serve [flags]                       Start production scheduler, API & Web console
-  chartrun preview [flags]                     Start local preview server for workspace pipelines
-  chartrun deploy --pipeline DIR [flags]       Deploy immutable pipeline snapshot (or --draft in Pro)
-  chartrun license <keygen|sign|verify>        Offline Ed25519 Pro license management`)
+Server (Dashboard & Scheduler):
+  chartrun init [--project P] [-y] [--no-mcp]  Initialize ~/.chartrun & auto-connect local Coding Agents
+  chartrun start [-d] [--addr 127.0.0.1:8080]  Start dashboard & scheduler (add -d for background)
+  chartrun stop                                Stop background Chartrun server
+  chartrun status                              Check server health, PID, and dashboard URL
+  chartrun logs [-n 80]                        View recent server logs
+  chartrun reset-password [--password NEW]     Reset Web Console admin password & invalidate sessions
+  chartrun uninstall [--keep-data] [-y]        Stop server, clean MCP configs & remove ~/.chartrun
+
+Developer (Pipelines — also available in Web Releases UI):
+  chartrun dry-run --pipeline DIR [flags]      Run pipeline locally and verify assertions (0 tokens)
+  chartrun preview [--addr 127.0.0.1:8080]     Start local preview server (scheduler disabled)
+  chartrun deploy --pipeline DIR [--project P] Deploy immutable pipeline version (--draft for Pro)
+
+Internal / Advanced:
+  chartrun mcp [install|flags]                 MCP stdio sandbox for Coding Agents (--project P)
+  chartrun source <list|add|test>              Manage encrypted datasources via CLI (--project P)
+  chartrun license <keygen|sign|verify>        Offline Ed25519 Pro license management
+  chartrun version                             Print version and edition (community/pro)`)
+}
+
+func ensureMasterKeyFile(homeDir string) (string, bool, error) {
+	keyPath := filepath.Join(homeDir, "master.key")
+	if raw, err := os.ReadFile(keyPath); err == nil {
+		if k := strings.TrimSpace(string(raw)); k != "" {
+			return k, false, nil
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", false, err
+	}
+	key := hex.EncodeToString(buf)
+	if err := os.MkdirAll(filepath.Dir(keyPath), 0o755); err != nil {
+		return "", false, err
+	}
+	if err := os.WriteFile(keyPath, []byte(key+"\n"), 0o600); err != nil {
+		return "", false, err
+	}
+	return key, true, nil
 }
 
 func openCipher() *crypto.AESGCMCipher {
-	key := os.Getenv("CHARTRUN_MASTER_KEY")
-	if strings.TrimSpace(key) == "" {
-		key = "chartrun-dev-insecure-default-key"
+	key := strings.TrimSpace(os.Getenv("CHARTRUN_MASTER_KEY"))
+	if key == "" {
+		loaded, _, err := ensureMasterKeyFile(defaultHomeDir())
+		if err != nil || loaded == "" {
+			fmt.Fprintf(os.Stderr, "init master key failed (set CHARTRUN_MASTER_KEY or ensure ~/.chartrun/master.key is writable): %v\n", err)
+			os.Exit(1)
+		}
+		key = loaded
 	}
 	c, err := crypto.NewAESGCMCipherFromPassphrase(key)
 	if err != nil {
@@ -96,9 +155,13 @@ func openCipher() *crypto.AESGCMCipher {
 	return c
 }
 
+func defaultProjectFlag() string {
+	return contract.NormalizeProjectID(os.Getenv("CHARTRUN_PROJECT"))
+}
+
 func runInitDB(args []string) {
 	fs := flag.NewFlagSet("init-db", flag.ExitOnError)
-	dbPath := fs.String("db", ".chartrun/chartrun.db", "Path to SQLite metadata database")
+	dbPath := fs.String("db", defaultDBPath(), "Path to SQLite metadata database")
 	_ = fs.Parse(args)
 
 	store, err := sqlite.Open(context.Background(), *dbPath)
@@ -115,7 +178,9 @@ func runInitDB(args []string) {
 func runDryRun(args []string) {
 	fs := flag.NewFlagSet("dry-run", flag.ExitOnError)
 	pipelineDir := fs.String("pipeline", "", "Directory containing pipeline manifest.yaml")
-	cacheDir := fs.String("cache-dir", ".chartrun/cache", "Local Parquet partition cache directory")
+	dbPath := fs.String("db", defaultDBPath(), "Path to SQLite metadata database (for encrypted datasources)")
+	projectID := fs.String("project", "", "Business project ID (interactive when multiple projects exist)")
+	cacheDir := fs.String("cache-dir", defaultCacheDir(), "Local Parquet partition cache directory")
 	bypassCache := fs.Bool("no-cache", false, "Bypass incremental partition cache")
 	previewLimit := fs.Int("limit", 20, "Maximum preview rows to print")
 	jsonOut := fs.Bool("json", false, "Output raw JSON instead of human-readable table")
@@ -143,9 +208,20 @@ func runDryRun(args []string) {
 			fmt.Fprintf(os.Stderr, "load pipeline failed: %v\n", err)
 			os.Exit(1)
 		}
+		var sources map[string]contract.DataSource
+		var secrets map[string]map[string]string
+		if _, statErr := os.Stat(*dbPath); statErr == nil {
+			if st, openErr := sqlite.Open(context.Background(), *dbPath); openErr == nil {
+				defer st.Close()
+				proj := promptProject(context.Background(), st, "", *projectID, false, false)
+				sources, secrets = loadEnabledDataSources(context.Background(), st, openCipher(), proj)
+			}
+		}
 		eng := engine.New(reg, cache.NewPartitionCache(*cacheDir), federation.NewDuckDBEngine())
 		res, err := eng.RunPipeline(context.Background(), contract.PipelineRunRequest{
 			Manifest:     manifest,
+			DataSources:  sources,
+			Secrets:      secrets,
 			Params:       params,
 			SandboxMode:  true,
 			OutputPath:   *outPath,
@@ -167,7 +243,7 @@ func runDryRun(args []string) {
 
 	dest := *outPath
 	if dest == "" {
-		dest = ".chartrun/dry_run.parquet"
+		dest = filepath.Join(defaultHomeDir(), "dry_run.parquet")
 	}
 	req := contract.ExtractRequest{
 		DataSource: contract.DataSource{
@@ -286,15 +362,21 @@ func printDryRunTable(res contract.PipelineRunResult) {
 }
 
 func runMCP(args []string) {
+	if len(args) > 0 && args[0] == "install" {
+		runMCPInstall(args[1:])
+		return
+	}
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
-	dbPath := fs.String("db", ".chartrun/chartrun.db", "Path to SQLite metadata database (local mode)")
-	workspaceDir := fs.String("workspace", "examples/workspace", "Path to Chartrun workspace directory")
-	cacheDir := fs.String("cache-dir", ".chartrun/cache", "Local Parquet cache directory")
+	dbPath := fs.String("db", defaultDBPath(), "Path to SQLite metadata database (local mode)")
+	workspaceDir := fs.String("workspace", defaultWorkspaceDir(), "Path to Chartrun workspace directory")
+	projectID := fs.String("project", defaultProjectFlag(), "Default business project ID")
+	cacheDir := fs.String("cache-dir", defaultCacheDir(), "Local Parquet cache directory")
 	piiMode := fs.String("pii-mode", "mask", "PII redaction mode: mask|hash")
 	remoteServer := fs.String("server", os.Getenv("CHARTRUN_SERVER"), "Remote Chartrun server URL (proxy mode, credentials stay on server)")
 	remoteToken := fs.String("token", os.Getenv("CHARTRUN_MCP_TOKEN"), "Short-lived read-only Bearer MCP token (chrt_ro_...)")
 	_ = fs.Parse(args)
 
+	ensureWorkspaceExists(*workspaceDir)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -318,6 +400,7 @@ func runMCP(args []string) {
 		Engine:          eng,
 		Redactor:        pii.NewDefaultRedactor(pii.Mode(*piiMode)),
 		WorkspaceDir:    *workspaceDir,
+		DefaultProject:  *projectID,
 		RemoteServerURL: *remoteServer,
 		RemoteToken:     *remoteToken,
 	})
@@ -327,23 +410,12 @@ func runMCP(args []string) {
 	}
 }
 
-func runServe(args []string) {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", ":8080", "HTTP listen address")
-	dbPath := fs.String("db", ".chartrun/chartrun.db", "Path to SQLite metadata database")
-	workspaceDir := fs.String("workspace", "examples/workspace", "Path to Chartrun workspace directory")
-	cacheDir := fs.String("cache-dir", ".chartrun/cache", "Local Parquet cache directory")
-	_ = fs.Parse(args)
-
-	startHTTPServer(*addr, *dbPath, *workspaceDir, *cacheDir, true)
-}
-
 func runPreview(args []string) {
 	fs := flag.NewFlagSet("preview", flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:8080", "Local preview listen address")
-	dbPath := fs.String("db", ".chartrun/chartrun.db", "Path to SQLite metadata database")
-	workspaceDir := fs.String("workspace", "examples/workspace", "Path to Chartrun workspace directory")
-	cacheDir := fs.String("cache-dir", ".chartrun/cache", "Local Parquet cache directory")
+	dbPath := fs.String("db", defaultDBPath(), "Path to SQLite metadata database")
+	workspaceDir := fs.String("workspace", defaultWorkspaceDir(), "Path to Chartrun workspace directory")
+	cacheDir := fs.String("cache-dir", defaultCacheDir(), "Local Parquet cache directory")
 	_ = fs.Parse(args)
 
 	fmt.Printf("Chartrun local preview ready at http://%s\n", *addr)
@@ -352,6 +424,7 @@ func runPreview(args []string) {
 }
 
 func startHTTPServer(addr, dbPath, workspaceDir, cacheDir string, enableScheduler bool) {
+	ensureWorkspaceExists(workspaceDir)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -363,7 +436,23 @@ func startHTTPServer(addr, dbPath, workspaceDir, cacheDir string, enableSchedule
 	defer store.Close()
 
 	cipher := openCipher()
-	gate, err := pro.NewGate(os.Getenv("CHARTRUN_LICENSE_KEY"), os.Getenv("CHARTRUN_LICENSE_PUBKEY"))
+	dataDir := dataDirForDB(dbPath)
+	licKey := strings.TrimSpace(os.Getenv("CHARTRUN_LICENSE_KEY"))
+	if licKey == "" {
+		if b, rErr := os.ReadFile(filepath.Join(dataDir, "license.key")); rErr == nil {
+			licKey = strings.TrimSpace(string(b))
+		}
+	}
+	licPub := ""
+	if !pro.HasBuiltinPublicKey() {
+		licPub = strings.TrimSpace(os.Getenv("CHARTRUN_LICENSE_PUBKEY"))
+		if licPub == "" {
+			if b, rErr := os.ReadFile(filepath.Join(dataDir, "license.pub")); rErr == nil {
+				licPub = strings.TrimSpace(string(b))
+			}
+		}
+	}
+	gate, err := pro.NewGate(licKey, licPub)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: pro license verification failed (%v); running with Pro features disabled\n", err)
 		gate, _ = pro.NewGate("", "")
@@ -374,23 +463,52 @@ func startHTTPServer(addr, dbPath, workspaceDir, cacheDir string, enableSchedule
 	chromiumPool := renderer.NewChromiumPool("", 2, 25*time.Second)
 	baseURL := localBaseURL(addr)
 
+	var srv *server.Server
+	var onScheduleChange func()
+	var sched *scheduler.Scheduler
 	if enableScheduler {
-		sched := scheduler.New()
-		registerSinglePipelineJobs(sched, store, cipher, eng, workspaceDir, baseURL)
-		registerReportJobs(ctx, sched, store, cipher, reg, eng, gate, chromiumPool, workspaceDir, baseURL)
-		go sched.Start(ctx)
+		sched = scheduler.New()
+		onScheduleChange = func() {
+			activeGate := gate
+			if srv != nil && srv.ProGate() != nil {
+				activeGate = srv.ProGate()
+			}
+			sched.ClearAll()
+			projectIDs := []string{contract.DefaultProjectID}
+			if list, lErr := store.Projects().List(context.Background()); lErr == nil && len(list) > 0 {
+				projectIDs = make([]string, 0, len(list))
+				for _, p := range list {
+					projectIDs = append(projectIDs, p.ID)
+				}
+			}
+			for _, proj := range projectIDs {
+				var managedPipelines map[string]bool
+				if srv != nil {
+					managedPipelines = registerReportJobs(sched, srv, workspaceDir, proj, dataDir)
+				}
+				registerSinglePipelineJobs(sched, store, cipher, eng, activeGate, workspaceDir, proj, dataDir, baseURL, managedPipelines)
+			}
+		}
 	}
 
-	srv := server.New(server.Config{
-		Store:        store,
-		Cipher:       cipher,
-		Registry:     reg,
-		Engine:       eng,
-		ProGate:      gate,
-		Renderer:     chromiumPool,
-		WorkspaceDir: workspaceDir,
-		PublicURL:    baseURL,
+	srv = server.New(server.Config{
+		Store:            store,
+		Cipher:           cipher,
+		Registry:         reg,
+		Engine:           eng,
+		ProGate:          gate,
+		Renderer:         chromiumPool,
+		WorkspaceDir:     workspaceDir,
+		DataDir:          dataDir,
+		DBPath:           dbPath,
+		PublicURL:        baseURL,
+		OnScheduleChange: onScheduleChange,
 	})
+	srv.WarmupBuilderEngines()
+	if enableScheduler {
+		onScheduleChange()
+		go sched.Start(ctx)
+	}
 
 	httpSrv := &http.Server{
 		Addr:              addr,
@@ -400,13 +518,34 @@ func startHTTPServer(addr, dbPath, workspaceDir, cacheDir string, enableSchedule
 
 	go func() {
 		<-ctx.Done()
+		srv.Close()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
 	}()
 
-	fmt.Printf("Chartrun %s (%s) listening on %s\n", version, pro.Edition, addr)
-	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Record PID only after the TCP port is successfully bound, so a failed `chartrun start`
+	// never overwrites or deletes the PID file of an already-running instance.
+	pidPath := pidFilePath(dataDir)
+	myPID := strconv.Itoa(os.Getpid())
+	_ = os.MkdirAll(dataDir, 0o755)
+	_ = os.WriteFile(pidPath, []byte(myPID+"\n"), 0o644)
+	defer func() {
+		if raw, rErr := os.ReadFile(pidPath); rErr == nil && strings.TrimSpace(string(raw)) == myPID {
+			_ = os.Remove(pidPath)
+		}
+	}()
+
+	fmt.Printf("Chartrun %s (%s) listening on %s\n", version, gate.EditionName(), addr)
+	fmt.Printf("  Dashboard : %s\n", baseURL)
+	fmt.Printf("  Workspace : %s\n", workspaceDir)
+	if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
 		os.Exit(1)
 	}
@@ -425,38 +564,47 @@ func localBaseURL(addr string) string {
 	return "http://" + addr
 }
 
-// registerSinglePipelineJobs schedules Community-tier single-pipeline Cron jobs defined in pipelines/*/manifest.yaml.
 func registerSinglePipelineJobs(
 	sched *scheduler.Scheduler,
 	store contract.Store,
 	cipher contract.SecretCipher,
 	eng *engine.Engine,
+	gate *pro.Gate,
 	workspaceDir string,
+	projectID string,
+	dataDir string,
 	baseURL string,
+	managedPipelines map[string]bool,
 ) {
-	if strings.TrimSpace(workspaceDir) == "" {
+	projDir := workspace.ProjectDir(workspaceDir, projectID)
+	if strings.TrimSpace(projDir) == "" {
 		return
 	}
-	entries, err := os.ReadDir(filepath.Join(workspaceDir, "pipelines"))
+	entries, err := os.ReadDir(filepath.Join(projDir, "pipelines"))
 	if err != nil {
 		return
 	}
+	globalSched := scheduler.LoadDefaultSchedule(dataDir)
 	registered := 0
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
 		pid := e.Name()
-		m, err := engine.LoadPipelineManifest(filepath.Join(workspaceDir, "pipelines", pid))
-		if err != nil || strings.TrimSpace(m.Schedule) == "" {
+		if managedPipelines[pid] {
 			continue
 		}
-		if m.Enabled != nil && !*m.Enabled {
-			continue
-		}
-		cronSpec, err := scheduler.ParseCron(m.Schedule)
+		m, err := engine.LoadPipelineManifest(filepath.Join(projDir, "pipelines", pid))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: pipeline %q invalid cron %q: %v\n", pid, m.Schedule, err)
+			continue
+		}
+		effCron, _, active := scheduler.ResolvePipelineSchedule(m.Schedule, m.Enabled, globalSched)
+		if !active || effCron == "" {
+			continue
+		}
+		cronSpec, err := scheduler.ParseCron(effCron)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: [%s] pipeline %q invalid cron %q: %v\n", projectID, pid, effCron, err)
 			continue
 		}
 		webhookURL := strings.TrimSpace(m.WebhookURL)
@@ -464,39 +612,42 @@ func registerSinglePipelineJobs(
 		if pipelineName == "" {
 			pipelineName = pid
 		}
+		proj := projectID
 		sched.Upsert(scheduler.Job{
-			ID:      "pipeline:" + pid,
+			ID:      proj + ":pipeline:" + pid,
 			Spec:    cronSpec,
 			Enabled: true,
 			Run: func(runCtx context.Context) error {
-				return executeScheduledSinglePipeline(runCtx, pid, pipelineName, webhookURL, store, cipher, eng, workspaceDir, baseURL)
+				return executeScheduledSinglePipeline(runCtx, proj, pid, pipelineName, webhookURL, store, cipher, eng, gate, workspaceDir, dataDir, baseURL)
 			},
 		})
 		registered++
 	}
 	if registered > 0 {
-		fmt.Printf("Scheduler registered %d single-pipeline Cron job(s) from %s/pipelines\n", registered, workspaceDir)
+		fmt.Printf("Scheduler registered %d standalone pipeline Cron job(s) for project %q\n", registered, projectID)
 	}
 }
 
 func executeScheduledSinglePipeline(
 	ctx context.Context,
-	pid, pipelineName, webhookURL string,
+	projectID, pid, pipelineName, webhookURL string,
 	store contract.Store,
 	cipher contract.SecretCipher,
 	eng *engine.Engine,
-	workspaceDir, baseURL string,
+	gate *pro.Gate,
+	workspaceDir, dataDir, baseURL string,
 ) error {
-	manifest, verNum, err := resolveScheduledManifest(ctx, store, workspaceDir, pid)
+	manifest, verNum, err := resolveScheduledManifest(ctx, store, workspaceDir, projectID, pid)
 	if err != nil {
 		return err
 	}
-	sources, secrets := loadEnabledDataSources(ctx, store, cipher)
+	sources, secrets := loadEnabledDataSources(ctx, store, cipher, projectID)
 
 	runID := fmt.Sprintf("cron_%s_%d", pid, time.Now().UTC().UnixNano())
 	started := time.Now().UTC()
 	_ = store.Runs().Create(ctx, contract.RunRecord{
 		ID:         runID,
+		ProjectID:  projectID,
 		PipelineID: pid,
 		Version:    verNum,
 		Trigger:    "cron",
@@ -505,7 +656,7 @@ func executeScheduledSinglePipeline(
 		StartedAt:  started,
 	})
 
-	snapPath := filepath.Join(".chartrun", "snapshots", pid, runID+".parquet")
+	snapPath := filepath.Join(dataDir, "snapshots", projectID, pid, runID+".parquet")
 	res, runErr := eng.RunPipeline(ctx, contract.PipelineRunRequest{
 		Manifest:     manifest,
 		DataSources:  sources,
@@ -534,301 +685,115 @@ func executeScheduledSinglePipeline(
 			}
 		}
 	}
+	if len(warnings) > 0 && gate != nil && gate.Allow("byok_attribution") {
+		byokCfg := server.LoadBYOKConfig(dataDir, cipher)
+		if attr := byok.New(byokCfg); attr != nil && attr.Enabled() {
+			sample := res.PreviewRows
+			if len(sample) > 10 {
+				sample = sample[:10]
+			}
+			if note, err := attr.Explain(ctx, byok.AttributionRequest{
+				PipelineName: pipelineName,
+				Warnings:     warnings,
+				SampleRows:   sample,
+			}); err == nil && note != "" {
+				rec.AttributionNote = note
+			}
+		}
+	}
 	_ = store.Runs().Update(ctx, rec)
 
 	if webhookURL != "" {
+		failedCount := 0
+		summary := "定时图表数据已刷新完成，各项指标与断言正常。"
+		if runErr != nil {
+			failedCount = 1
+			summary = "定时图表执行失败，请及时检查数据源与查询日志。"
+		} else if len(warnings) > 0 {
+			summary = fmt.Sprintf("定时图表已完成计算，触发 %d 条数据告警，请及时关注。", len(warnings))
+		}
 		sender := &notifier.WebhookSender{Kind: "webhook", URL: webhookURL}
-		_ = sender.Send(ctx, notifier.Message{
-			Title:       pipelineName,
-			Summary:     fmt.Sprintf("Scheduled pipeline %s finished (%s)", pid, rec.Status),
-			PreviewURL:  fmt.Sprintf("%s/_internal/render-frame?pipeline=%s", baseURL, pid),
-			Warnings:    warnings,
-			RowCount:    res.RowCount,
-			DurationMs:  rec.DurationMs,
-			GeneratedAt: finished,
-		})
+		if err := sender.Send(ctx, notifier.Message{
+			Title:           pipelineName,
+			Summary:         summary,
+			ProjectID:       projectID,
+			PanelCount:      1,
+			FailedPanels:    failedCount,
+			AttributionNote: rec.AttributionNote,
+			ActionText:      "查看图表详情",
+			PreviewURL:      server.BuildShareURL(dataDir, baseURL, projectID, "pipeline", pid),
+			Warnings:        warnings,
+			RowCount:        res.RowCount,
+			DurationMs:      rec.DurationMs,
+			GeneratedAt:     finished,
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "[%s] pipeline %q webhook push failed: %v\n", projectID, pid, err)
+		}
 	}
 	return runErr
 }
 
 func registerReportJobs(
-	_ context.Context,
 	sched *scheduler.Scheduler,
-	store contract.Store,
-	cipher contract.SecretCipher,
-	reg contract.ExtractorRegistry,
-	eng *engine.Engine,
-	gate *pro.Gate,
-	chromiumPool *renderer.ChromiumPool,
+	srv *server.Server,
 	workspaceDir string,
-	baseURL string,
-) {
-	specs, err := report.LoadWorkspaceReports(workspaceDir)
+	projectID string,
+	dataDir string,
+) map[string]bool {
+	managed := map[string]bool{}
+	projDir := workspace.ProjectDir(workspaceDir, projectID)
+	specs, err := report.LoadWorkspaceReports(projDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: load workspace reports failed: %v\n", err)
-		return
+		fmt.Fprintf(os.Stderr, "warning: [%s] load workspace reports failed: %v\n", projectID, err)
+		return managed
 	}
-	attributor := byok.New(byok.Config{})
-
+	globalSched := scheduler.LoadDefaultSchedule(dataDir)
 	registered := 0
 	for _, spec := range specs {
-		if !spec.Enabled || strings.TrimSpace(spec.Schedule) == "" {
+		for _, p := range spec.Panels {
+			if pid := strings.TrimSpace(p.PipelineID); pid != "" {
+				managed[pid] = true
+			}
+		}
+		enabled := spec.Enabled
+		effCron, _, active := scheduler.ResolvePipelineSchedule(spec.Schedule, &enabled, globalSched)
+		if !active || effCron == "" {
 			continue
 		}
-		if len(spec.Panels) > 1 && !gate.Allow("multi_report") {
-			fmt.Fprintf(os.Stderr, "report %q: skipping multi-panel report (%d panels require Chartrun Pro)\n", spec.Name, len(spec.Panels))
-			continue
-		}
-		cronSpec, err := scheduler.ParseCron(spec.Schedule)
+		cronSpec, err := scheduler.ParseCron(effCron)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: report %q invalid cron %q: %v\n", spec.Name, spec.Schedule, err)
+			fmt.Fprintf(os.Stderr, "warning: [%s] report %q invalid cron %q: %v\n", projectID, spec.Name, effCron, err)
 			continue
 		}
 		reportSpec := spec
+		proj := projectID
 		sched.Upsert(scheduler.Job{
-			ID:      "report:" + reportSpec.Name,
+			ID:      proj + ":report:" + reportSpec.Name,
 			Spec:    cronSpec,
 			Enabled: true,
 			Run: func(runCtx context.Context) error {
-				return executeScheduledReport(runCtx, reportSpec, store, cipher, reg, eng, gate, chromiumPool, attributor, workspaceDir, baseURL)
+				_, runErr := srv.ExecuteReport(runCtx, proj, reportSpec, "cron")
+				if runErr != nil {
+					fmt.Fprintf(os.Stderr, "[%s] report %q scheduled execution failed: %v\n", proj, reportSpec.Name, runErr)
+				}
+				return runErr
 			},
 		})
 		registered++
 	}
 	if registered > 0 {
-		fmt.Printf("Scheduler registered %d report job(s) from %s/reports\n", registered, workspaceDir)
+		fmt.Printf("Scheduler registered %d report job(s) for project %q\n", registered, projectID)
 	}
+	return managed
 }
 
-func executeScheduledReport(
-	ctx context.Context,
-	spec report.ReportSpec,
-	store contract.Store,
-	cipher contract.SecretCipher,
-	reg contract.ExtractorRegistry,
-	eng *engine.Engine,
-	gate *pro.Gate,
-	chromiumPool *renderer.ChromiumPool,
-	attributor *byok.Attributor,
-	workspaceDir string,
-	baseURL string,
-) error {
-	started := time.Now().UTC()
-
-	// 1. Optional Pro readiness_sensor probe before executing panels.
-	if spec.ReadinessSensor != nil {
-		if gate.Allow("readiness_sensor") {
-			sensor := spec.ReadinessSensor
-			probeFn := func(probeCtx context.Context) (bool, error) {
-				return runReadinessProbe(probeCtx, store, cipher, reg, *sensor)
-			}
-			backoff := time.Duration(sensor.InitialBackoffSec) * time.Second
-			if err := report.WaitReadiness(ctx, probeFn, sensor.MaxRetries, backoff); err != nil {
-				fmt.Fprintf(os.Stderr, "report %q readiness sensor failed: %v\n", spec.Name, err)
-				return err
-			}
-		} else {
-			fmt.Fprintf(os.Stderr, "report %q: skipping readiness_sensor (requires Chartrun Pro)\n", spec.Name)
-		}
-	}
-
-	// 2. Load enabled datasources & decrypted secrets once for all panels.
-	sources, secrets := loadEnabledDataSources(ctx, store, cipher)
-
-	// 3. Execute each panel deterministically and record snapshots.
-	var totalRows int64
-	var warnings []string
-	var firstPanelID string
-	var warnSampleRows []map[string]any
-	for _, panel := range spec.Panels {
-		if firstPanelID == "" {
-			firstPanelID = panel.PipelineID
-		}
-		manifest, verNum, err := resolveScheduledManifest(ctx, store, workspaceDir, panel.PipelineID)
-		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("%s: load failed (%v)", panel.PipelineID, err))
-			continue
-		}
-		runID := fmt.Sprintf("cron_%s_%d", panel.PipelineID, time.Now().UTC().UnixNano())
-		pStart := time.Now().UTC()
-		paramsBytes, _ := json.Marshal(panel.Params)
-		_ = store.Runs().Create(ctx, contract.RunRecord{
-			ID:         runID,
-			PipelineID: panel.PipelineID,
-			Version:    verNum,
-			Trigger:    "cron",
-			Status:     contract.RunRunning,
-			ParamsJSON: string(paramsBytes),
-			StartedAt:  pStart,
-		})
-
-		snapPath := filepath.Join(".chartrun", "snapshots", panel.PipelineID, runID+".parquet")
-		res, runErr := eng.RunPipeline(ctx, contract.PipelineRunRequest{
-			Manifest:     manifest,
-			DataSources:  sources,
-			Secrets:      secrets,
-			Params:       panel.Params,
-			OutputPath:   snapPath,
-			PreviewLimit: 50,
-		})
-		pEnd := time.Now().UTC()
-		rec := contract.RunRecord{
-			ID:           runID,
-			Status:       contract.RunSucceeded,
-			SnapshotPath: res.OutputPath,
-			RowCount:     res.RowCount,
-			DurationMs:   pEnd.Sub(pStart).Milliseconds(),
-			FinishedAt:   &pEnd,
-		}
-		if runErr != nil {
-			rec.Status = contract.RunFailed
-			rec.ErrorMessage = runErr.Error()
-			warnings = append(warnings, fmt.Sprintf("%s: run failed (%v)", panel.PipelineID, runErr))
-		} else {
-			totalRows += res.RowCount
-			for _, a := range res.Assertions {
-				if !a.Passed {
-					warnings = append(warnings, fmt.Sprintf("%s/%s: %s", panel.PipelineID, a.Name, a.Message))
-					if len(warnSampleRows) == 0 && len(res.PreviewRows) > 0 {
-						limit := 10
-						if len(res.PreviewRows) < limit {
-							limit = len(res.PreviewRows)
-						}
-						warnSampleRows = res.PreviewRows[:limit]
-					}
-				}
-			}
-		}
-		_ = store.Runs().Update(ctx, rec)
-	}
-
-	// 4. Optional Pro BYOK anomaly attribution when assertion warnings fire.
-	summary := fmt.Sprintf("Executed %d panel(s) deterministically", len(spec.Panels))
-	if len(warnings) > 0 && gate.Allow("byok_attribution") && attributor != nil && attributor.Enabled() {
-		if note, err := attributor.Explain(ctx, byok.AttributionRequest{
-			ReportName:   spec.Name,
-			PipelineName: firstPanelID,
-			Warnings:     warnings,
-			SampleRows:   warnSampleRows,
-		}); err == nil && note != "" {
-			summary += "\nAI Attribution (BYOK): " + note
-		}
-	}
-
-	// 5. Optional Pro Headless Chromium PNG / PDF render if any notify target requests it.
-	var renderedPNGPath string
-	var pngBytes, pdfBytes []byte
-	wantsPNG, wantsPDF := false, false
-	for _, t := range spec.Notify {
-		if t.AttachPNG {
-			wantsPNG = true
-		}
-		if t.AttachPDF {
-			wantsPDF = true
-		}
-	}
-	if (wantsPNG || wantsPDF) && firstPanelID != "" && gate.Allow("chromium_push") {
-		frameURL := fmt.Sprintf("%s/_internal/render-frame?pipeline=%s", baseURL, firstPanelID)
-		outDir := filepath.Join(".chartrun", "snapshots", "reports")
-		_ = os.MkdirAll(outDir, 0o755)
-		if wantsPNG {
-			if b, err := chromiumPool.RenderPNG(ctx, frameURL, 1200, 675); err == nil {
-				pngBytes = b
-				renderedPNGPath = filepath.Join(outDir, fmt.Sprintf("%s_%d.png", spec.Name, time.Now().UTC().Unix()))
-				_ = os.WriteFile(renderedPNGPath, b, 0o644)
-			} else {
-				fmt.Fprintf(os.Stderr, "report %q chromium PNG skipped: %v\n", spec.Name, err)
-			}
-		}
-		if wantsPDF {
-			if b, err := chromiumPool.RenderPDF(ctx, frameURL); err == nil {
-				pdfBytes = b
-				_ = os.WriteFile(filepath.Join(outDir, fmt.Sprintf("%s_%d.pdf", spec.Name, time.Now().UTC().Unix())), b, 0o644)
-			} else {
-				fmt.Fprintf(os.Stderr, "report %q chromium PDF skipped: %v\n", spec.Name, err)
-			}
-		}
-	}
-
-	// 6. Dispatch notifications (plain webhook in Community; Slack/Feishu/Email gated to Pro).
-	title := spec.Title
-	if title == "" {
-		title = spec.Name
-	}
-	msg := notifier.Message{
-		Title:          title,
-		Summary:        summary,
-		PreviewURL:     fmt.Sprintf("%s/_internal/render-frame?pipeline=%s", baseURL, firstPanelID),
-		ImageURL:       renderedPNGPath,
-		ImageBytes:     pngBytes,
-		PDFBytes:       pdfBytes,
-		AttachmentName: spec.Name + ".png",
-		Warnings:       warnings,
-		RowCount:       totalRows,
-		DurationMs:     time.Since(started).Milliseconds(),
-		GeneratedAt:    time.Now().UTC(),
-	}
-	for _, target := range spec.Notify {
-		if target.OnWarnOnly && len(warnings) == 0 {
-			continue
-		}
-		kind := strings.ToLower(strings.TrimSpace(target.Type))
-		if kind != "" && kind != "webhook" && !gate.Allow("im_push") {
-			fmt.Fprintf(os.Stderr, "report %q: skipping %s push (requires Chartrun Pro; plain webhook is free)\n", spec.Name, kind)
-			continue
-		}
-
-		if kind == "email" {
-			var recips []string
-			for _, r := range strings.Split(target.Channel, ",") {
-				if s := strings.TrimSpace(r); s != "" {
-					recips = append(recips, s)
-				}
-			}
-			if err := notifier.NewSMTPSenderFromEnv(recips).Send(ctx, msg); err != nil {
-				fmt.Fprintf(os.Stderr, "report %q email notify failed: %v\n", spec.Name, err)
-			}
-			continue
-		}
-
-		// Optional platform native image/file uploads when bot credentials are configured.
-		targetMsg := msg
-		if (kind == "feishu" || kind == "lark") && len(pngBytes) > 0 {
-			if appID, appSec := os.Getenv("CHARTRUN_FEISHU_APP_ID"), os.Getenv("CHARTRUN_FEISHU_APP_SECRET"); appID != "" && appSec != "" {
-				if imgKey, err := notifier.UploadFeishuImage(ctx, nil, appID, appSec, pngBytes); err == nil {
-					targetMsg.ImageKey = imgKey
-				}
-			}
-		}
-		if kind == "slack" && target.Channel != "" {
-			if botTok := os.Getenv("CHARTRUN_SLACK_BOT_TOKEN"); botTok != "" {
-				if len(pngBytes) > 0 {
-					_ = notifier.UploadSlackFile(ctx, nil, botTok, target.Channel, spec.Name+".png", pngBytes, title+" — "+summary)
-				}
-				if len(pdfBytes) > 0 {
-					_ = notifier.UploadSlackFile(ctx, nil, botTok, target.Channel, spec.Name+".pdf", pdfBytes, title+" (PDF)")
-				}
-			}
-		}
-
-		if strings.TrimSpace(target.URL) == "" {
-			continue
-		}
-		sender := &notifier.WebhookSender{Kind: target.Type, URL: target.URL}
-		if err := sender.Send(ctx, targetMsg); err != nil {
-			fmt.Fprintf(os.Stderr, "report %q notify (%s) failed: %v\n", spec.Name, target.Type, err)
-		}
-	}
-	return nil
-}
-
-func loadEnabledDataSources(ctx context.Context, store contract.Store, cipher contract.SecretCipher) (map[string]contract.DataSource, map[string]map[string]string) {
+func loadEnabledDataSources(ctx context.Context, store contract.Store, cipher contract.SecretCipher, projectID string) (map[string]contract.DataSource, map[string]map[string]string) {
 	sources := map[string]contract.DataSource{}
 	secrets := map[string]map[string]string{}
 	if store == nil {
 		return sources, secrets
 	}
-	if list, err := store.DataSources().List(ctx); err == nil {
+	if list, err := store.DataSources().List(ctx, projectID); err == nil {
 		for _, ds := range list {
 			if !ds.Enabled {
 				continue
@@ -844,8 +809,8 @@ func loadEnabledDataSources(ctx context.Context, store contract.Store, cipher co
 	return sources, secrets
 }
 
-func resolveScheduledManifest(ctx context.Context, store contract.Store, workspaceDir, pid string) (contract.PipelineManifest, int, error) {
-	if pv, err := store.Pipelines().GetActiveVersion(ctx, pid); err == nil {
+func resolveScheduledManifest(ctx context.Context, store contract.Store, workspaceDir, projectID, pid string) (contract.PipelineManifest, int, error) {
+	if pv, err := store.Pipelines().GetActiveVersion(ctx, projectID, pid); err == nil {
 		if bundle, bErr := engine.UnmarshalBundle(pv.ManifestYAML); bErr == nil {
 			if bundle.Manifest.Name == "" {
 				bundle.Manifest.Name = pid
@@ -853,65 +818,50 @@ func resolveScheduledManifest(ctx context.Context, store contract.Store, workspa
 			return bundle.Manifest, pv.Version, nil
 		}
 	}
-	m, err := engine.LoadPipelineManifest(filepath.Join(workspaceDir, "pipelines", pid))
+	projDir := workspace.ProjectDir(workspaceDir, projectID)
+	m, err := engine.LoadPipelineManifest(filepath.Join(projDir, "pipelines", pid))
 	return m, 0, err
 }
 
-func runReadinessProbe(
-	ctx context.Context,
-	store contract.Store,
-	cipher contract.SecretCipher,
-	reg contract.ExtractorRegistry,
-	sensor report.SensorSpec,
-) (bool, error) {
-	ds, err := store.DataSources().GetByName(ctx, sensor.SourceRef)
-	if err != nil {
-		return false, err
-	}
-	var secrets map[string]string
-	if ds.EncryptedSecrets != "" && cipher != nil {
-		secrets, err = cipher.DecryptMap(ds.EncryptedSecrets)
-		if err != nil {
-			return false, err
+func runResetPassword(args []string) {
+	fs := flag.NewFlagSet("reset-password", flag.ExitOnError)
+	dbPath := fs.String("db", defaultDBPath(), "Path to SQLite metadata database (used to locate data dir)")
+	password := fs.String("password", "", "New admin password (min 8 chars; prompted if omitted)")
+	_ = fs.Parse(args)
+
+	newPass := *password
+	if newPass == "" {
+		reader := bufio.NewReader(os.Stdin)
+		fmt.Print("New admin password (min 8 chars): ")
+		line1, _ := reader.ReadString('\n')
+		newPass = strings.TrimRight(line1, "\r\n")
+		fmt.Print("Confirm new admin password: ")
+		line2, _ := reader.ReadString('\n')
+		confirm := strings.TrimRight(line2, "\r\n")
+		if newPass != confirm {
+			fmt.Fprintln(os.Stderr, "passwords do not match")
+			os.Exit(1)
 		}
 	}
-	ext, err := reg.Get(ds.Type)
-	if err != nil {
-		return false, err
+	if len(newPass) < 8 {
+		fmt.Fprintln(os.Stderr, "password must be at least 8 characters")
+		os.Exit(1)
 	}
-	stream, err := ext.Extract(ctx, contract.ExtractRequest{
-		DataSource:       ds,
-		DecryptedSecrets: secrets,
-		SandboxMode:      true,
-		MaxRows:          1,
-		Spec: contract.ExtractSpec{
-			Name:      "readiness_probe",
-			SourceRef: ds.Name,
-			SQL:       sensor.SQL,
-		},
-	})
-	if err != nil {
-		return false, err
+	dataDir := dataDirForDB(*dbPath)
+	if _, err := server.SaveAdminPassword(dataDir, newPass); err != nil {
+		fmt.Fprintf(os.Stderr, "reset-password failed: %v\n", err)
+		os.Exit(1)
 	}
-	defer stream.Close()
-	if !stream.Next() {
-		return false, stream.Err()
-	}
-	rec := stream.Record()
-	if len(rec) == 0 {
-		return false, nil
-	}
-	val, err := strconv.ParseInt(strings.TrimSpace(fmt.Sprint(rec[0])), 10, 64)
-	if err != nil {
-		return false, fmt.Errorf("readiness probe returned non-integer %v", rec[0])
-	}
-	return val >= sensor.ExpectedMin, nil
+	fmt.Printf("Admin password updated in %s (all existing Web Console sessions have been invalidated).\n", server.AuthConfigPath(dataDir))
 }
 
 func runDeploy(args []string) {
 	fs := flag.NewFlagSet("deploy", flag.ExitOnError)
 	pipelineDir := fs.String("pipeline", "", "Directory containing manifest.yaml")
+	projectID := fs.String("project", "", "Target business project ID (interactive when multiple projects exist)")
+	dbPath := fs.String("db", defaultDBPath(), "Local SQLite DB path (used to list projects in interactive mode)")
 	serverURL := fs.String("server", "http://127.0.0.1:8080", "Target Chartrun server URL")
+	password := fs.String("password", os.Getenv("CHARTRUN_ADMIN_PASSWORD"), "Admin password for Chartrun server")
 	draft := fs.Bool("draft", false, "Deploy as draft for Web UI approval (Pro)")
 	author := fs.String("by", os.Getenv("USER"), "Deployer identifier")
 	_ = fs.Parse(args)
@@ -931,14 +881,43 @@ func runDeploy(args []string) {
 		os.Exit(1)
 	}
 	pid := filepath.Base(filepath.Clean(*pipelineDir))
+	var st contract.Store
+	if strings.TrimSpace(*projectID) == "" && strings.TrimSpace(os.Getenv("CHARTRUN_PROJECT")) == "" && isInteractiveTTY() {
+		if _, statErr := os.Stat(*dbPath); statErr == nil {
+			if opened, openErr := sqlite.Open(context.Background(), *dbPath); openErr == nil {
+				defer opened.Close()
+				st = opened
+			}
+		}
+	}
+	proj := promptProject(context.Background(), st, "", *projectID, false, false)
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+	base := strings.TrimRight(*serverURL, "/")
+	if *password != "" {
+		loginPayload, _ := json.Marshal(map[string]string{"password": *password})
+		loginResp, lErr := client.Post(base+"/api/v1/auth/login", "application/json", bytes.NewReader(loginPayload))
+		if lErr != nil {
+			fmt.Fprintf(os.Stderr, "login request failed: %v\n", lErr)
+			os.Exit(1)
+		}
+		lBody, _ := io.ReadAll(loginResp.Body)
+		_ = loginResp.Body.Close()
+		if loginResp.StatusCode >= 300 {
+			fmt.Fprintf(os.Stderr, "admin login failed (HTTP %d): %s\n", loginResp.StatusCode, string(lBody))
+			os.Exit(1)
+		}
+	}
 
 	payload, _ := json.Marshal(map[string]any{
 		"manifest_yaml": bundleYAML,
 		"created_by":    *author,
 		"draft":         *draft,
 	})
-	endpoint := fmt.Sprintf("%s/api/v1/pipelines/%s/deploy", strings.TrimRight(*serverURL, "/"), pid)
-	resp, err := http.Post(endpoint, "application/json", bytes.NewReader(payload))
+	endpoint := fmt.Sprintf("%s/api/v1/pipelines/%s/deploy?project=%s",
+		base, url.PathEscape(pid), url.QueryEscape(proj))
+	resp, err := client.Post(endpoint, "application/json", bytes.NewReader(payload))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "deploy request failed: %v\n", err)
 		os.Exit(1)
@@ -946,6 +925,10 @@ func runDeploy(args []string) {
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusUnauthorized {
+		fmt.Fprintf(os.Stderr, "deploy unauthorized (HTTP 401): pass --password or set CHARTRUN_ADMIN_PASSWORD\n")
+		os.Exit(1)
+	}
 	if resp.StatusCode >= 300 {
 		fmt.Fprintf(os.Stderr, "deploy rejected (HTTP %d): %s\n", resp.StatusCode, string(body))
 		os.Exit(1)
@@ -993,10 +976,14 @@ func runLicense(args []string) {
 		fmt.Println(key)
 	case "verify":
 		fs := flag.NewFlagSet("license verify", flag.ExitOnError)
-		pub := fs.String("pub", os.Getenv("CHARTRUN_LICENSE_PUBKEY"), "Base64 Ed25519 public key")
+		pub := fs.String("pub", os.Getenv("CHARTRUN_LICENSE_PUBKEY"), "Base64 Ed25519 public key (defaults to built-in key in release builds)")
 		key := fs.String("key", os.Getenv("CHARTRUN_LICENSE_KEY"), "CHRT-PRO-... license key")
 		_ = fs.Parse(args[1:])
-		claims, err := license.Verify(*key, *pub, time.Now().UTC())
+		verifyPub := strings.TrimSpace(*pub)
+		if verifyPub == "" && pro.HasBuiltinPublicKey() {
+			verifyPub = strings.TrimSpace(pro.BuiltinPublicKeyB64)
+		}
+		claims, err := license.Verify(*key, verifyPub, time.Now().UTC())
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "verify failed: %v\n", err)
 			os.Exit(1)

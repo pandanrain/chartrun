@@ -1,5 +1,3 @@
-//go:build pro
-
 package byok
 
 import (
@@ -13,16 +11,28 @@ import (
 	"time"
 )
 
-const defaultBaseURL = "https://api.openai.com/v1"
-const defaultModel = "gpt-4o-mini"
+const (
+	ModeAPI        = "api"
+	ModeCLI        = "cli"
+	defaultBaseURL = "https://api.openai.com/v1"
+	defaultModel   = "gpt-4o-mini"
+)
 
-// Config configures the BYOK (Bring Your Own Key) anomaly attribution client.
+// CLIRunFunc invokes a local CLI agent engine (via agentshim) with a read-only prompt
+// and returns the final assistant text response.
+type CLIRunFunc func(ctx context.Context, engine, model, prompt string) (string, error)
+
+// Config configures the AI anomaly attribution client (BYOK OpenAI-compatible API or local CLI via agentshim).
 // Only invoked when an assertion emits a warning in a licensed Pro build.
 type Config struct {
-	APIKey  string
-	BaseURL string
-	Model   string
-	Client  *http.Client
+	Mode       string // "api" (default) | "cli"
+	APIKey     string
+	BaseURL    string
+	Model      string
+	CLIEngine  string
+	CLIModel   string
+	CLIRunFunc CLIRunFunc
+	Client     *http.Client
 }
 
 // AttributionRequest describes an assertion warning event to diagnose.
@@ -33,17 +43,35 @@ type AttributionRequest struct {
 	SampleRows   []map[string]any
 }
 
-// Attributor calls an OpenAI-compatible endpoint with the user's own API key
+// Attributor calls either an OpenAI-compatible HTTP endpoint or a local CLI engine
 // to produce a concise root-cause hint for assertion warnings.
 type Attributor struct {
-	apiKey  string
-	baseURL string
-	model   string
-	client  *http.Client
+	mode       string
+	apiKey     string
+	baseURL    string
+	model      string
+	cliEngine  string
+	cliModel   string
+	cliRunFunc CLIRunFunc
+	client     *http.Client
 }
 
-// New initializes a BYOK Attributor, falling back to CHARTRUN_BYOK_* environment variables.
+// NormalizeMode returns "cli" or "api" (defaulting to "api").
+func NormalizeMode(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), ModeCLI) {
+		return ModeCLI
+	}
+	return ModeAPI
+}
+
+// New initializes an Attributor, falling back to CHARTRUN_BYOK_* environment variables.
 func New(cfg Config) *Attributor {
+	mode := strings.TrimSpace(cfg.Mode)
+	if mode == "" {
+		mode = strings.TrimSpace(os.Getenv("CHARTRUN_BYOK_MODE"))
+	}
+	mode = NormalizeMode(mode)
+
 	key := strings.TrimSpace(cfg.APIKey)
 	if key == "" {
 		key = strings.TrimSpace(os.Getenv("CHARTRUN_BYOK_API_KEY"))
@@ -62,24 +90,50 @@ func New(cfg Config) *Attributor {
 	if model == "" {
 		model = defaultModel
 	}
+	cliEngine := strings.TrimSpace(cfg.CLIEngine)
+	if cliEngine == "" {
+		cliEngine = strings.TrimSpace(os.Getenv("CHARTRUN_BYOK_CLI_ENGINE"))
+	}
+	cliModel := strings.TrimSpace(cfg.CLIModel)
+	if cliModel == "" {
+		cliModel = strings.TrimSpace(os.Getenv("CHARTRUN_BYOK_CLI_MODEL"))
+	}
 	client := cfg.Client
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
 	}
 	return &Attributor{
-		apiKey:  key,
-		baseURL: strings.TrimRight(base, "/"),
-		model:   model,
-		client:  client,
+		mode:       mode,
+		apiKey:     key,
+		baseURL:    strings.TrimRight(base, "/"),
+		model:      model,
+		cliEngine:  cliEngine,
+		cliModel:   cliModel,
+		cliRunFunc: cfg.CLIRunFunc,
+		client:     client,
 	}
 }
 
-// Enabled reports whether a BYOK API key is configured.
-func (a *Attributor) Enabled() bool {
-	return a != nil && a.apiKey != ""
+// Mode returns the active attribution mode ("api" or "cli").
+func (a *Attributor) Mode() string {
+	if a == nil {
+		return ModeAPI
+	}
+	return a.mode
 }
 
-// Explain asks the configured BYOK model for a concise anomaly attribution summary.
+// Enabled reports whether attribution is configured and ready to invoke.
+func (a *Attributor) Enabled() bool {
+	if a == nil {
+		return false
+	}
+	if a.mode == ModeCLI {
+		return a.cliEngine != "" && a.cliRunFunc != nil
+	}
+	return a.apiKey != ""
+}
+
+// Explain asks the configured AI backend for a concise anomaly attribution summary.
 func (a *Attributor) Explain(ctx context.Context, req AttributionRequest) (string, error) {
 	if !a.Enabled() || len(req.Warnings) == 0 {
 		return "", nil
@@ -92,6 +146,15 @@ func (a *Attributor) Explain(ctx context.Context, req AttributionRequest) (strin
 		strings.Join(req.Warnings, "\n- "),
 		string(sampleJSON),
 	)
+
+	if a.mode == ModeCLI {
+		cliPrompt := "You are a concise data engineering anomaly analyst. Do not run tools or modify files; answer directly in plain text.\n\n" + prompt
+		reply, err := a.cliRunFunc(ctx, a.cliEngine, a.cliModel, cliPrompt)
+		if err != nil {
+			return "", fmt.Errorf("cli attribution (%s) failed: %w", a.cliEngine, err)
+		}
+		return strings.TrimSpace(reply), nil
+	}
 
 	payload := map[string]any{
 		"model": a.model,

@@ -58,3 +58,60 @@ func TestSchedulerTickIdempotency(t *testing.T) {
 		t.Fatalf("expected job run count 1, got %d", ran.Load())
 	}
 }
+
+func TestParseCronSundaySeven(t *testing.T) {
+	spec, err := ParseCron("0 9 * * 7")
+	if err != nil {
+		t.Fatalf("ParseCron DOW=7 failed: %v", err)
+	}
+	// 2026-12-27 is Sunday (time.Sunday == 0)
+	sun := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	if !spec.Matches(sun) {
+		t.Fatalf("expected Sunday 09:00 to match DOW=7")
+	}
+	mon := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	if spec.Matches(mon) {
+		t.Fatalf("expected Monday 09:00 NOT to match DOW=7")
+	}
+
+	rangeSpec, err := ParseCron("0 9 * * 6-7")
+	if err != nil {
+		t.Fatalf("ParseCron DOW=6-7 failed: %v", err)
+	}
+	sat := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	if !rangeSpec.Matches(sat) || !rangeSpec.Matches(sun) {
+		t.Fatalf("expected Saturday and Sunday to match 6-7")
+	}
+}
+
+func TestSchedulerTickRecoversPanic(t *testing.T) {
+	s := New()
+	spec, _ := ParseCron("* * * * *")
+	var attempts atomic.Int32
+	s.Upsert(Job{
+		ID:      "panicky_job",
+		Spec:    spec,
+		Enabled: true,
+		Run: func(_ context.Context) error {
+			if attempts.Add(1) == 1 {
+				panic("boom")
+			}
+			return nil
+		},
+	})
+
+	t1 := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	if n := s.Tick(context.Background(), t1); n != 1 {
+		t.Fatalf("expected first tick to launch job, got %d", n)
+	}
+	time.Sleep(30 * time.Millisecond)
+
+	// Next minute must run again (proving panic was recovered and s.running lock was cleared)
+	if n := s.Tick(context.Background(), t1.Add(time.Minute)); n != 1 {
+		t.Fatalf("expected second tick after panic recovery to launch job, got %d", n)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if attempts.Load() != 2 {
+		t.Fatalf("expected 2 total attempts, got %d", attempts.Load())
+	}
+}

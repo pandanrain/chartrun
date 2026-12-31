@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -84,12 +85,19 @@ func (e *ScriptExtractor) Extract(ctx context.Context, req contract.ExtractReque
 	args := append([]string{}, command[1:]...)
 	args = append(args, "--params-json", paramsJSON)
 
-	cmd := exec.CommandContext(ctx, command[0], args...)
+	timeoutSec := manifest.TimeoutSeconds
+	if timeoutSec <= 0 {
+		timeoutSec = 60
+	}
+	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+
+	cmd := exec.CommandContext(runCtx, command[0], args...)
 	cmd.Dir = dir
 	cmd.Env = buildIsolatedEnv(req.DecryptedSecrets)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("attach script stdout pipe: %w", err)
 	}
 
@@ -97,6 +105,7 @@ func (e *ScriptExtractor) Extract(ctx context.Context, req contract.ExtractReque
 	cmd.Stderr = stderrBuf
 
 	if err := cmd.Start(); err != nil {
+		cancel()
 		return nil, fmt.Errorf("start script %v: %w", command, err)
 	}
 
@@ -106,6 +115,7 @@ func (e *ScriptExtractor) Extract(ctx context.Context, req contract.ExtractReque
 
 	return &jsonlProcessStream{
 		cmd:     cmd,
+		cancel:  cancel,
 		scanner: scanner,
 		stderr:  stderrBuf,
 		schema:  schema,
@@ -153,6 +163,7 @@ func (b *limitedBuffer) String() string {
 
 type jsonlProcessStream struct {
 	cmd     *exec.Cmd
+	cancel  context.CancelFunc
 	scanner *bufio.Scanner
 	stderr  *limitedBuffer
 	schema  contract.Schema
@@ -205,6 +216,9 @@ func (s *jsonlProcessStream) waitOnce() error {
 		return nil
 	}
 	s.waited = true
+	if s.cancel != nil {
+		defer s.cancel()
+	}
 	if err := s.cmd.Wait(); err != nil {
 		if stderr := s.stderr.String(); stderr != "" {
 			return fmt.Errorf("script exited with error (%w): %s", err, stderr)

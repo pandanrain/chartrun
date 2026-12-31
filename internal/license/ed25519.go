@@ -21,8 +21,8 @@ type Claims struct {
 	Tier       string    `json:"tier"` // "pro_perpetual" | "pro_annual"
 	Features   []string  `json:"features"`
 	IssuedAt   time.Time `json:"issued_at"`
-	ExpiresAt  time.Time `json:"expires_at,omitempty"`   // Zero value = perpetual instance license
-	UpdatesEnd time.Time `json:"updates_end,omitempty"`  // End of 1-year update window
+	ExpiresAt  time.Time `json:"expires_at,omitempty"`  // Zero value = perpetual instance license
+	UpdatesEnd time.Time `json:"updates_end,omitempty"` // End of 1-year update window
 }
 
 // HasFeature checks whether the license grants a specific Pro capability (or "*").

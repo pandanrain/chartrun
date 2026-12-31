@@ -73,20 +73,20 @@ var forbiddenKeywords = map[string]struct{}{
 }
 
 var defaultDisallowedFuncs = map[string]struct{}{
-	"PG_READ_FILE":        {},
-	"PG_READ_BINARY_FILE": {},
-	"PG_LS_DIR":           {},
-	"PG_WRITE_FILE":       {},
-	"LO_IMPORT":           {},
-	"LO_EXPORT":           {},
-	"LOAD_FILE":           {},
-	"DBLINK":              {},
-	"DBLINK_EXEC":         {},
-	"DBLINK_CONNECT":      {},
+	"PG_READ_FILE":         {},
+	"PG_READ_BINARY_FILE":  {},
+	"PG_LS_DIR":            {},
+	"PG_WRITE_FILE":        {},
+	"LO_IMPORT":            {},
+	"LO_EXPORT":            {},
+	"LOAD_FILE":            {},
+	"DBLINK":               {},
+	"DBLINK_EXEC":          {},
+	"DBLINK_CONNECT":       {},
 	"PG_TERMINATE_BACKEND": {},
-	"PG_CANCEL_BACKEND":   {},
-	"PG_SLEEP":            {},
-	"SLEEP":               {},
+	"PG_CANCEL_BACKEND":    {},
+	"PG_SLEEP":             {},
+	"SLEEP":                {},
 }
 
 // ValidateAndRewrite lexes and validates the SQL AST/token structure, rejecting any
@@ -169,8 +169,13 @@ func (g *Guard) ValidateAndRewrite(rawSQL string, opts contract.GuardOptions) (c
 		}
 
 		// Block all DML/DDL/admin keywords anywhere (including writable CTEs like WITH x AS (DELETE ...)).
+		// Allow scalar/projection REPLACE(...) and DuckDB SELECT * REPLACE (...) while still blocking REPLACE INTO.
 		if _, bad := forbiddenKeywords[tok.upper]; bad {
-			return contract.GuardResult{}, fmt.Errorf("forbidden SQL keyword %q detected", tok.upper)
+			if tok.upper == "REPLACE" && i+1 < len(tokens) && tokens[i+1].kind == tokLParen {
+				// Scalar REPLACE(s, a, b) or DuckDB SELECT * REPLACE (...)
+			} else {
+				return contract.GuardResult{}, fmt.Errorf("forbidden SQL keyword %q detected", tok.upper)
+			}
 		}
 
 		// Block SELECT ... INTO (INTO OUTFILE, INTO DUMPFILE, SELECT INTO new_table).

@@ -104,15 +104,40 @@ func (e *SQLExtractor) Extract(ctx context.Context, req contract.ExtractRequest)
 		return nil, err
 	}
 
+	// Enforce a bounded query timeout if caller did not set a deadline.
+	queryCtx := ctx
+	var cancel context.CancelFunc
+	timeout := 120 * time.Second
+	if req.SandboxMode {
+		timeout = 30 * time.Second
+	}
+	if dl, hasDeadline := ctx.Deadline(); hasDeadline {
+		if rem := time.Until(dl); rem > 0 {
+			timeout = rem
+		}
+	} else {
+		queryCtx, cancel = context.WithTimeout(ctx, timeout)
+	}
+
 	// Enforce read-only transaction boundary at the database driver level.
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := db.BeginTx(queryCtx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
+		if cancel != nil {
+			cancel()
+		}
 		return nil, fmt.Errorf("begin read-only transaction: %w", err)
 	}
 
-	rows, err := tx.QueryContext(ctx, guarded.RewrittenSQL)
+	// Also enforce server-side statement timeout (MySQL MAX_EXECUTION_TIME / PG statement_timeout)
+	// so runaway SELECTs are aborted on the DB server even if the client disconnects.
+	applyDBStatementTimeout(queryCtx, tx, e.sourceType, timeout)
+
+	rows, err := tx.QueryContext(queryCtx, guarded.RewrittenSQL)
 	if err != nil {
 		_ = tx.Rollback()
+		if cancel != nil {
+			cancel()
+		}
 		return nil, fmt.Errorf("execute read-only query: %w", err)
 	}
 
@@ -120,12 +145,16 @@ func (e *SQLExtractor) Extract(ctx context.Context, req contract.ExtractRequest)
 	if err != nil {
 		_ = rows.Close()
 		_ = tx.Rollback()
+		if cancel != nil {
+			cancel()
+		}
 		return nil, err
 	}
 
 	return &sqlRecordStream{
 		tx:     tx,
 		rows:   rows,
+		cancel: cancel,
 		schema: schema,
 	}, nil
 }
@@ -187,6 +216,7 @@ func mapSQLColumnType(dbType string) contract.ColumnType {
 type sqlRecordStream struct {
 	tx     *sql.Tx
 	rows   *sql.Rows
+	cancel context.CancelFunc
 	schema contract.Schema
 	curr   contract.Record
 	err    error
@@ -238,6 +268,9 @@ func (s *sqlRecordStream) Close() error {
 	}
 	if s.tx != nil {
 		_ = s.tx.Rollback()
+	}
+	if s.cancel != nil {
+		s.cancel()
 	}
 	return firstErr
 }

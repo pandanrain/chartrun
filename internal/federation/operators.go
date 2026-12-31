@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/pandanrain/chartrun/internal/contract"
+	"github.com/pandanrain/chartrun/internal/sqlguard"
 )
 
 // CompilePipelineSQL chains baseSQL with Chartrun's 7 standard operators into a single
@@ -118,6 +119,9 @@ func compileDedupe(prev string, params map[string]any) (string, error) {
 
 	orderClause := ""
 	if ob := strParam(params, "order_by"); ob != "" {
+		if err := sqlguard.ValidateExpression(ob); err != nil {
+			return "", fmt.Errorf("dedupe invalid order_by: %w", err)
+		}
 		orderClause = " ORDER BY " + ob
 	}
 
@@ -346,6 +350,9 @@ func compileDeriveColumns(prev string, params map[string]any) (string, error) {
 		expr := strings.TrimSpace(cols[name])
 		if expr == "" {
 			return "", fmt.Errorf("derive_columns expression for %q is empty", name)
+		}
+		if err := sqlguard.ValidateExpression(expr); err != nil {
+			return "", fmt.Errorf("derive_columns invalid expression for %q: %w", name, err)
 		}
 		derived = append(derived, fmt.Sprintf("(%s) AS %s", expr, quoteIdent(name)))
 	}

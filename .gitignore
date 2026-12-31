@@ -17,11 +17,17 @@ coverage.out
 .env
 .env.*
 !.env.example
+.chartrun-license.env
+*.license.env
+*.key
 
 # Web frontend
 web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
+web/test-results/
+web/playwright-report/
+*.tsbuildinfo
 
 # IDE & OS
 .idea/
@@ -29,3 +35,11 @@ web/dist/*
 .DS_Store
 __pycache__/
 *.pyc
+
+# Local planning & UI audit tooling
+.impeccable/
+.github/agents/impeccable-*.agent.md
+.github/hooks/impeccable.json
+.github/skills/impeccable/
+plan.md
+DESIGN.md

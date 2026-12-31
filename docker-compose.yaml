@@ -10,7 +10,7 @@ services:
       CHARTRUN_LICENSE_KEY: "${CHARTRUN_LICENSE_KEY:-}"
     volumes:
       - chartrun_data:/data
-      - ./examples/workspace:/app/workspace:ro
+      - ./examples/workspace:/app/workspace
     restart: unless-stopped
 
 volumes:

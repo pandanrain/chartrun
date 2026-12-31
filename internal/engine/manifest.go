@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,6 +55,44 @@ func MarshalBundle(b PipelineBundle) (string, error) {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+// BundleLogicChecksum computes a deterministic 16-hex-char checksum over the pipeline's
+// execution and chart-structure logic only. Pure display/ops metadata (titles, descriptions,
+// column labels/docs, and schedule/webhook settings) are excluded so renaming a chart,
+// editing column descriptions, or tweaking a cron schedule does not trigger a new version.
+func BundleLogicChecksum(b PipelineBundle) (string, error) {
+	norm := PipelineBundle{Manifest: b.Manifest}
+	norm.Manifest.Title = ""
+	norm.Manifest.TitleZH = ""
+	norm.Manifest.TitleEN = ""
+	norm.Manifest.Description = ""
+	norm.Manifest.Schedule = ""
+	norm.Manifest.Enabled = nil
+	norm.Manifest.WebhookURL = ""
+	norm.Manifest.BaseDir = ""
+
+	if len(b.Chart) > 0 {
+		cleanChart := make(map[string]any, len(b.Chart))
+		for k, v := range b.Chart {
+			switch k {
+			case "title", "title_zh", "title_en", "subtitle", "description", "columns":
+				continue
+			default:
+				cleanChart[k] = v
+			}
+		}
+		if len(cleanChart) > 0 {
+			norm.Chart = cleanChart
+		}
+	}
+
+	raw, err := yaml.Marshal(norm)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8]), nil
 }
 
 // UnmarshalBundle parses either a PipelineBundle YAML or a raw PipelineManifest YAML.

@@ -12,12 +12,14 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 
 	"github.com/pandanrain/chartrun/internal/contract"
+	"github.com/pandanrain/chartrun/internal/sqlguard"
 )
 
 // DuckDBEngine executes federated SQL, standard operators, and assertions in-process using embedded DuckDB.
 type DuckDBEngine struct {
 	memoryLimit string
 	threads     int
+	guard       *sqlguard.Guard
 }
 
 var _ Engine = (*DuckDBEngine)(nil)
@@ -31,6 +33,7 @@ func NewDuckDBEngine() *DuckDBEngine {
 	return &DuckDBEngine{
 		memoryLimit: mem,
 		threads:     2,
+		guard:       sqlguard.New(),
 	}
 }
 
@@ -46,6 +49,9 @@ func (e *DuckDBEngine) openSession(ctx context.Context) (*sql.DB, *sql.Conn, err
 	}
 	_, _ = conn.ExecContext(ctx, fmt.Sprintf("SET memory_limit=%s", quoteString(e.memoryLimit)))
 	_, _ = conn.ExecContext(ctx, fmt.Sprintf("SET threads=%d", e.threads))
+	_, _ = conn.ExecContext(ctx, "SET autoinstall_known_extensions=false")
+	_, _ = conn.ExecContext(ctx, "SET autoload_known_extensions=false")
+	_, _ = conn.ExecContext(ctx, "SET allow_community_extensions=false")
 	return db, conn, nil
 }
 
@@ -61,6 +67,20 @@ func (e *DuckDBEngine) Run(ctx context.Context, req RunRequest) (RunOutput, erro
 		return RunOutput{}, err
 	}
 
+	guard := e.guard
+	if guard == nil {
+		guard = sqlguard.New()
+	}
+	guarded, err := guard.ValidateAndRewrite(compiledSQL, contract.GuardOptions{
+		AllowCTEs:      true,
+		EnforceLimit:   false,
+		DisallowedFunc: sqlguard.DuckDBDisallowedFuncs,
+	})
+	if err != nil {
+		return RunOutput{}, fmt.Errorf("transform SQL rejected by guard: %w", err)
+	}
+	compiledSQL = guarded.RewrittenSQL
+
 	db, conn, err := e.openSession(ctx)
 	if err != nil {
 		return RunOutput{}, err
@@ -68,7 +88,11 @@ func (e *DuckDBEngine) Run(ctx context.Context, req RunRequest) (RunOutput, erro
 	defer db.Close()
 	defer conn.Close()
 
-	// 1. Register each extracted table's Parquet file(s) as a TEMP VIEW.
+	needsFileExport := strings.TrimSpace(req.OutputPath) != ""
+
+	// 1. Register each extracted table's Parquet file(s).
+	// When no final Parquet file export is needed (preview / dry-run), materialize input tables
+	// in memory and lock down DuckDB external access before executing user/agent transform SQL.
 	for name, paths := range req.Tables {
 		if len(paths) == 0 {
 			return RunOutput{}, fmt.Errorf("table %q has no parquet files", name)
@@ -77,14 +101,22 @@ func (e *DuckDBEngine) Run(ctx context.Context, req RunRequest) (RunOutput, erro
 		for i, p := range paths {
 			quotedPaths[i] = quoteString(p)
 		}
-		viewSQL := fmt.Sprintf(
-			"CREATE TEMP VIEW %s AS SELECT * FROM read_parquet([%s], union_by_name=true)",
+		kind := "VIEW"
+		if !needsFileExport {
+			kind = "TABLE"
+		}
+		regSQL := fmt.Sprintf(
+			"CREATE TEMP %s %s AS SELECT * FROM read_parquet([%s], union_by_name=true)",
+			kind,
 			quoteIdent(name),
 			strings.Join(quotedPaths, ", "),
 		)
-		if _, err := conn.ExecContext(ctx, viewSQL); err != nil {
-			return RunOutput{}, fmt.Errorf("register parquet view %q: %w", name, err)
+		if _, err := conn.ExecContext(ctx, regSQL); err != nil {
+			return RunOutput{}, fmt.Errorf("register parquet table %q: %w", name, err)
 		}
+	}
+	if !needsFileExport {
+		_, _ = conn.ExecContext(ctx, "SET enable_external_access=false")
 	}
 
 	// 2. Materialize transformed result into a TEMP TABLE so assertions, preview, and Parquet export reuse it once.
@@ -296,6 +328,9 @@ func evaluateAssertions(
 		case "sql_expr":
 			if strings.TrimSpace(spec.Expr) == "" {
 				return nil, false, fmt.Errorf("assertion %q (sql_expr) requires 'expr'", spec.Name)
+			}
+			if err := sqlguard.ValidateExpression(spec.Expr); err != nil {
+				return nil, false, fmt.Errorf("assertion %q invalid sql_expr: %w", spec.Name, err)
 			}
 			var failed int64
 			q := fmt.Sprintf("SELECT COUNT(*) FROM _chartrun_result WHERE NOT (%s)", spec.Expr)

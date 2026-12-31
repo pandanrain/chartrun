@@ -60,6 +60,9 @@ type AssertionResult struct {
 // PipelineManifest is the declarative definition loaded from pipelines/<name>/manifest.yaml.
 type PipelineManifest struct {
 	Name        string          `json:"name" yaml:"name"`
+	Title       string          `json:"title,omitempty" yaml:"title,omitempty"`
+	TitleZH     string          `json:"title_zh,omitempty" yaml:"title_zh,omitempty"`
+	TitleEN     string          `json:"title_en,omitempty" yaml:"title_en,omitempty"`
 	Description string          `json:"description,omitempty" yaml:"description,omitempty"`
 	Schedule    string          `json:"schedule,omitempty" yaml:"schedule,omitempty"`       // Community single-pipeline Cron
 	WebhookURL  string          `json:"webhook_url,omitempty" yaml:"webhook_url,omitempty"` // Community plain Webhook target
@@ -77,14 +80,14 @@ type PipelineManifest struct {
 
 // PipelineRunRequest configures an execution of Engine.RunPipeline.
 type PipelineRunRequest struct {
-	Manifest      PipelineManifest
-	DataSources   map[string]DataSource
-	Secrets       map[string]map[string]string // source_ref -> decrypted secrets
-	Params        map[string]any               // runtime overrides merged over Manifest.Params
-	SandboxMode   bool                         // true for dry-run / mcp (LIMIT 100, no prod snapshot)
-	OutputPath    string                       // destination Parquet path for final result
-	PreviewLimit  int                          // number of preview rows returned in memory (default 20)
-	BypassCache   bool
+	Manifest     PipelineManifest
+	DataSources  map[string]DataSource
+	Secrets      map[string]map[string]string // source_ref -> decrypted secrets
+	Params       map[string]any               // runtime overrides merged over Manifest.Params
+	SandboxMode  bool                         // true for dry-run / mcp (LIMIT 100, no prod snapshot)
+	OutputPath   string                       // destination Parquet path for final result
+	PreviewLimit int                          // number of preview rows returned in memory (default 20)
+	BypassCache  bool
 }
 
 // PipelineRunResult summarizes a completed multi-source pipeline execution.

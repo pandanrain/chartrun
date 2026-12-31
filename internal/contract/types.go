@@ -2,8 +2,44 @@ package contract
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
+
+// DefaultProjectID is the built-in default project namespace for single-business setups.
+const DefaultProjectID = "default"
+
+// NormalizeProjectID sanitizes a project slug and falls back to DefaultProjectID when empty.
+func NormalizeProjectID(id string) string {
+	s := strings.ToLower(strings.TrimSpace(id))
+	if s == "" {
+		return DefaultProjectID
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-':
+			b.WriteRune(r)
+		case r == ' ' || r == '/':
+			b.WriteRune('_')
+		}
+	}
+	res := strings.Trim(b.String(), "_-")
+	if res == "" {
+		return DefaultProjectID
+	}
+	return res
+}
+
+// Project isolates datasources, pipelines, reports, snapshots, and MCP access for an independent business.
+type Project struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Color       string    `json:"color,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
 
 // ColumnType represents one of the 6 canonical Parquet exchange types in Chartrun.
 type ColumnType string
@@ -91,6 +127,7 @@ const (
 // Sensitive credentials are stored encrypted in EncryptedSecrets and never returned raw to agents.
 type DataSource struct {
 	ID               string            `json:"id"`
+	ProjectID        string            `json:"project_id"`
 	Name             string            `json:"name"`
 	Type             SourceType        `json:"type"`
 	Config           map[string]any    `json:"config"`
@@ -161,14 +198,18 @@ type ExtractResult struct {
 
 // PipelineVersion represents an immutable deployed version of a pipeline.
 type PipelineVersion struct {
-	ID           string    `json:"id"`
-	PipelineID   string    `json:"pipeline_id"`
-	Version      int       `json:"version"`
-	Status       string    `json:"status"` // "active", "draft", "archived"
-	ManifestYAML string    `json:"manifest_yaml"`
-	Checksum     string    `json:"checksum"`
-	CreatedBy    string    `json:"created_by"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID            string     `json:"id"`
+	ProjectID     string     `json:"project_id"`
+	PipelineID    string     `json:"pipeline_id"`
+	Version       int        `json:"version"`
+	Status        string     `json:"status"` // "active", "draft", "rejected", "archived"
+	ManifestYAML  string     `json:"manifest_yaml"`
+	Checksum      string     `json:"checksum"`
+	CreatedBy     string     `json:"created_by"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ReviewedBy    string     `json:"reviewed_by,omitempty"`
+	ReviewComment string     `json:"review_comment,omitempty"`
+	ReviewedAt    *time.Time `json:"reviewed_at,omitempty"`
 }
 
 // RunStatus represents the execution state of a pipeline or report run.
@@ -183,28 +224,80 @@ const (
 
 // RunRecord stores execution history for observability and snapshot replay.
 type RunRecord struct {
-	ID            string     `json:"id"`
-	PipelineID    string     `json:"pipeline_id"`
-	Version       int        `json:"version"`
-	Trigger       string     `json:"trigger"` // "cron", "manual", "dry_run"
-	Status        RunStatus  `json:"status"`
-	ParamsJSON    string     `json:"params_json"`
-	SnapshotPath  string     `json:"snapshot_path,omitempty"`
-	RowCount      int64      `json:"row_count"`
-	DurationMs    int64      `json:"duration_ms"`
-	ErrorMessage  string     `json:"error_message,omitempty"`
-	StartedAt     time.Time  `json:"started_at"`
-	FinishedAt    *time.Time `json:"finished_at,omitempty"`
+	ID              string     `json:"id"`
+	ProjectID       string     `json:"project_id"`
+	PipelineID      string     `json:"pipeline_id"`
+	Version         int        `json:"version"`
+	Trigger         string     `json:"trigger"` // "cron", "manual", "dry_run"
+	Status          RunStatus  `json:"status"`
+	ParamsJSON      string     `json:"params_json"`
+	SnapshotPath    string     `json:"snapshot_path,omitempty"`
+	RowCount        int64      `json:"row_count"`
+	DurationMs      int64      `json:"duration_ms"`
+	ErrorMessage    string     `json:"error_message,omitempty"`
+	AttributionNote string     `json:"attribution_note,omitempty"`
+	StartedAt       time.Time  `json:"started_at"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty"`
+}
+
+// AuditLog records sensitive administrative and governance actions.
+type AuditLog struct {
+	ID           string    `json:"id"`
+	ProjectID    string    `json:"project_id"`
+	Actor        string    `json:"actor"`
+	Action       string    `json:"action"`
+	ResourceType string    `json:"resource_type"`
+	ResourceID   string    `json:"resource_id"`
+	Summary      string    `json:"summary"`
+	ClientIP     string    `json:"client_ip,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // MCPToken represents a short-lived read-only token issued to local chartrun mcp clients.
 type MCPToken struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	TokenHash   string     `json:"-"` // SHA-256 hex digest of raw token
-	Scope       string     `json:"scope"`
-	ExpiresAt   time.Time  `json:"expires_at"`
-	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	ID         string     `json:"id"`
+	ProjectID  string     `json:"project_id"`
+	Name       string     `json:"name"`
+	TokenHash  string     `json:"-"` // SHA-256 hex digest of raw token
+	Scope      string     `json:"scope"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+}
+
+// UserRole defines the 3-tier RBAC permission level for Chartrun console users (Pro).
+type UserRole string
+
+const (
+	RoleAdmin  UserRole = "admin"
+	RoleEditor UserRole = "editor"
+	RoleViewer UserRole = "viewer"
+)
+
+// IsValid reports whether r is a supported RBAC role.
+func (r UserRole) IsValid() bool {
+	switch r {
+	case RoleAdmin, RoleEditor, RoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// DefaultChartsScope is the built-in report scope covering standalone pipelines not assigned to any report.
+const DefaultChartsScope = "__default__"
+
+// User represents a Chartrun console account with role-based, project-scoped, and report-scoped access control.
+type User struct {
+	ID           string    `json:"id"`
+	Username     string    `json:"username"`
+	DisplayName  string    `json:"display_name,omitempty"`
+	Role         UserRole  `json:"role"`
+	ProjectIDs   []string  `json:"project_ids"`   // ["*"] grants access to all projects
+	ReportScopes []string  `json:"report_scopes"` // ["*"] grants all reports & standalone charts; "__default__" grants standalone charts
+	PasswordHash string    `json:"-"`
+	Disabled     bool      `json:"disabled"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }

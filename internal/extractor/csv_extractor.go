@@ -66,6 +66,9 @@ func (e *CSVExtractor) Extract(_ context.Context, req contract.ExtractRequest) (
 			_ = f.Close()
 			return nil, fmt.Errorf("read csv header: %w", err)
 		}
+		if len(headers) > 0 {
+			headers[0] = strings.TrimPrefix(headers[0], "\uFEFF")
+		}
 		firstRow, err = reader.Read()
 		if err != nil && err != io.EOF {
 			_ = f.Close()

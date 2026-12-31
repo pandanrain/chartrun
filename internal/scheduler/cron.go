@@ -39,8 +39,15 @@ func ParseCron(expr string) (CronSpec, error) {
 	if err := parseField(fields[3], 1, 12, spec.Month[:]); err != nil {
 		return CronSpec{}, fmt.Errorf("cron month: %w", err)
 	}
-	if err := parseField(fields[4], 0, 6, spec.DOW[:]); err != nil {
+	var dowBits [8]bool
+	if err := parseField(fields[4], 0, 7, dowBits[:]); err != nil {
 		return CronSpec{}, fmt.Errorf("cron dow: %w", err)
+	}
+	for i := 0; i < 7; i++ {
+		spec.DOW[i] = dowBits[i]
+	}
+	if dowBits[7] {
+		spec.DOW[0] = true
 	}
 	return spec, nil
 }
@@ -106,17 +113,20 @@ type Job struct {
 	Run     func(ctx context.Context) error
 }
 
-// Scheduler runs registered Cron jobs in-process with minute-level evaluation.
+// Scheduler runs registered Cron jobs in-process with minute-level evaluation
+// and per-job non-reentrant execution guards.
 type Scheduler struct {
 	mu      sync.RWMutex
 	jobs    map[string]*Job
+	running map[string]bool
 	lastMin int64
 }
 
 // New creates a new lightweight in-process Scheduler.
 func New() *Scheduler {
 	return &Scheduler{
-		jobs: make(map[string]*Job),
+		jobs:    make(map[string]*Job),
+		running: make(map[string]bool),
 	}
 }
 
@@ -135,7 +145,25 @@ func (s *Scheduler) Remove(id string) {
 	delete(s.jobs, id)
 }
 
-// Tick evaluates all enabled jobs at timestamp t (idempotent per minute).
+// ClearByPrefix removes all jobs whose ID starts with prefix (used during hot-reload).
+func (s *Scheduler) ClearByPrefix(prefix string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id := range s.jobs {
+		if strings.HasPrefix(id, prefix) {
+			delete(s.jobs, id)
+		}
+	}
+}
+
+// ClearAll removes all registered jobs (used during full multi-project hot-reload).
+func (s *Scheduler) ClearAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.jobs = make(map[string]*Job)
+}
+
+// Tick evaluates all enabled jobs at timestamp t (idempotent per minute, non-reentrant per job).
 func (s *Scheduler) Tick(ctx context.Context, t time.Time) int {
 	minKey := t.Truncate(time.Minute).Unix()
 	s.mu.Lock()
@@ -146,7 +174,8 @@ func (s *Scheduler) Tick(ctx context.Context, t time.Time) int {
 	s.lastMin = minKey
 	var due []*Job
 	for _, j := range s.jobs {
-		if j.Enabled && j.Spec.Matches(t) {
+		if j.Enabled && j.Spec.Matches(t) && !s.running[j.ID] {
+			s.running[j.ID] = true
 			due = append(due, j)
 		}
 	}
@@ -154,6 +183,12 @@ func (s *Scheduler) Tick(ctx context.Context, t time.Time) int {
 
 	for _, j := range due {
 		go func(job *Job) {
+			defer func() {
+				_ = recover()
+				s.mu.Lock()
+				delete(s.running, job.ID)
+				s.mu.Unlock()
+			}()
 			_ = job.Run(ctx)
 		}(j)
 	}

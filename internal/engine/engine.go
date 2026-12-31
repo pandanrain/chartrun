@@ -14,6 +14,7 @@ import (
 	"github.com/pandanrain/chartrun/internal/contract"
 	"github.com/pandanrain/chartrun/internal/extractor"
 	"github.com/pandanrain/chartrun/internal/federation"
+	"github.com/pandanrain/chartrun/internal/sqlguard"
 )
 
 // Engine is the single core execution engine shared by chartrun mcp, chartrun serve, and chartrun cli.
@@ -48,7 +49,9 @@ func (e *Engine) RunPipeline(ctx context.Context, req contract.PipelineRunReques
 		return contract.PipelineRunResult{}, fmt.Errorf("pipeline %q has no extracts", req.Manifest.Name)
 	}
 
-	mergedParams := mergeParams(req.Manifest.Params, req.Params)
+	now := e.nowFn()
+	mergedParams := ResolveDynamicParams(mergeParams(req.Manifest.Params, req.Params), now)
+	mergedParams = ApplyDefaultDateParams(mergedParams, req.Manifest, now, 6)
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -106,11 +109,17 @@ func (e *Engine) RunPipeline(ctx context.Context, req contract.PipelineRunReques
 			return contract.PipelineRunResult{}, fmt.Errorf("pipeline %q with multiple extracts requires transform.sql", req.Manifest.Name)
 		}
 	}
-	baseSQL = interpolateSQLParams(baseSQL, mergedParams)
+	var interpErr error
+	baseSQL, interpErr = interpolateSQLParams(baseSQL, mergedParams)
+	if interpErr != nil {
+		return contract.PipelineRunResult{}, fmt.Errorf("transform params: %w", interpErr)
+	}
 
 	outputPath := req.OutputPath
 	if outputPath == "" && e.cache != nil {
-		outputPath = filepath.Join(e.cache.RootDir(), "outputs", req.Manifest.Name+".parquet")
+		// Use a unique path per ad-hoc preview/diff run so concurrent Diff requests never race on the same output file.
+		outputPath = filepath.Join(e.cache.RootDir(), "outputs", fmt.Sprintf("%s_%d.parquet", req.Manifest.Name, time.Now().UnixNano()))
+		defer os.Remove(outputPath)
 	}
 
 	fedOut, err := e.federation.Run(ctx, federation.RunRequest{
@@ -150,7 +159,7 @@ func (e *Engine) runExtract(
 		return nil, contract.ExtractResult{}, err
 	}
 	secrets := req.Secrets[spec.SourceRef]
-	params := mergeParams(pipelineParams, spec.Params)
+	params := ResolveDynamicParams(mergeParams(pipelineParams, spec.Params), e.nowFn())
 	spec.Params = params
 
 	// Check daily incremental partition cache eligibility.
@@ -182,7 +191,11 @@ func (e *Engine) runExtract(
 
 		preparedSpec := spec
 		if preparedSpec.SQL != "" {
-			preparedSpec.SQL = interpolateSQLParams(preparedSpec.SQL, params)
+			var interpErr error
+			preparedSpec.SQL, interpErr = interpolateSQLParams(preparedSpec.SQL, params)
+			if interpErr != nil {
+				return "", interpErr
+			}
 		}
 		res, err := extractor.ExtractToParquet(sfCtx, e.registry, contract.ExtractRequest{
 			DataSource:       ds,
@@ -248,7 +261,7 @@ func (e *Engine) runPartitionedExtract(
 		}
 		sfKey := fmt.Sprintf("part:%s:%s:%s:%s", ds.Name, qHash, miss.Start, miss.End)
 
-		path, _, err := e.doSingleflight(ctx, sfKey, func(sfCtx context.Context) (string, error) {
+		joinedPaths, _, err := e.doSingleflight(ctx, sfKey, func(sfCtx context.Context) (string, error) {
 			release, err := e.limiter.Acquire(sfCtx, ds.Name, ds.MaxConcurrency, ds.QPSLimit)
 			if err != nil {
 				return "", err
@@ -258,7 +271,11 @@ func (e *Engine) runPartitionedExtract(
 			rangeSpec := spec
 			rangeSpec.Params = rangeParams
 			if rangeSpec.SQL != "" {
-				rangeSpec.SQL = interpolateSQLParams(rangeSpec.SQL, rangeParams)
+				var interpErr error
+				rangeSpec.SQL, interpErr = interpolateSQLParams(rangeSpec.SQL, rangeParams)
+				if interpErr != nil {
+					return "", interpErr
+				}
 			}
 
 			res, err := extractor.ExtractToParquet(sfCtx, e.registry, contract.ExtractRequest{
@@ -271,23 +288,28 @@ func (e *Engine) runPartitionedExtract(
 				return "", err
 			}
 			totalRows += res.RowCount
+
+			// Split multi-day extract inside singleflight so concurrent Diff/Preview requests
+			// never race on or delete the temporary _range_*.parquet file out from under each other.
+			if isMultiDay && e.federation != nil {
+				partDir := filepath.Dir(res.ParquetPath)
+				dailyPaths, splitErr := e.federation.SplitParquetByDate(sfCtx, res.ParquetPath, spec.PartitionBy, partDir)
+				if splitErr == nil && len(dailyPaths) > 0 {
+					_ = os.Remove(res.ParquetPath)
+					return strings.Join(dailyPaths, "\n"), nil
+				}
+			}
 			return res.ParquetPath, nil
 		})
 		if err != nil {
 			return nil, contract.ExtractResult{}, err
 		}
 
-		// Split multi-day extract into individual <YYYY-MM-DD>.parquet files so subsequent runs hit cache.
-		if isMultiDay && e.federation != nil {
-			partDir := filepath.Dir(path)
-			dailyPaths, splitErr := e.federation.SplitParquetByDate(ctx, path, spec.PartitionBy, partDir)
-			if splitErr == nil && len(dailyPaths) > 0 {
-				_ = os.Remove(path)
-				allPaths = append(allPaths, dailyPaths...)
-				continue
+		for _, p := range strings.Split(joinedPaths, "\n") {
+			if strings.TrimSpace(p) != "" {
+				allPaths = append(allPaths, p)
 			}
 		}
-		allPaths = append(allPaths, path)
 	}
 
 	return allPaths, contract.ExtractResult{
@@ -365,11 +387,6 @@ func extractFingerprint(spec contract.ExtractSpec) string {
 	return string(b)
 }
 
-func interpolateSQLParams(sql string, params map[string]any) string {
-	out := sql
-	for k, v := range params {
-		out = strings.ReplaceAll(out, "{{param."+k+"}}", fmt.Sprint(v))
-		out = strings.ReplaceAll(out, "${"+k+"}", fmt.Sprint(v))
-	}
-	return out
+func interpolateSQLParams(sql string, params map[string]any) (string, error) {
+	return sqlguard.InterpolateParams(sql, params)
 }
